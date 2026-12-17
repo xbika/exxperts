@@ -21,7 +21,7 @@ function collapseHumanWhitespace(value: string): string {
 	return trimHumanText(value);
 }
 
-function normalizeRequiredHumanName(value: unknown, requiredMessage: string): string {
+export function normalizeRequiredHumanName(value: unknown, requiredMessage: string): string {
 	// NFC at intake: macOS paste can deliver NFD ("Café" as e + combining
 	// accent), which would otherwise store as a byte-different twin of the
 	// composed name and slip past the uniqueness check.
@@ -96,7 +96,7 @@ function normalizeScaffoldMode(value: unknown): string {
 	return normalized;
 }
 
-function defaultPreferredUserAddress(userDisplayName: string): string {
+export function defaultPreferredUserAddress(userDisplayName: string): string {
 	return userDisplayName.split(/\s+/)[0] || userDisplayName;
 }
 

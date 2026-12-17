@@ -192,6 +192,7 @@ export function describePersistentAgent(agentIdRaw: string, { forList = false }:
 		activeThread: activeThreadSummaryForRuntime(instance.agentId, runtime),
 		...(unseenLandedAnswer ? { unseenLandedAnswer } : {}),
 		displayName: meta?.displayName,
+		userName: meta?.user?.displayName,
 		description: meta?.description,
 		role: meta?.role,
 		model: meta?.model,

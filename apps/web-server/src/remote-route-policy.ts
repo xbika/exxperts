@@ -193,6 +193,7 @@ const POLICY: Record<string, RemoteRouteClass> = {
 	// Rooms: interaction (full-capability devices).
 	"POST /api/persistent-agents": "write",
 	"POST /api/persistent-agents/:id/rename": "write",
+	"POST /api/persistent-agents/:id/your-name": "write",
 	"POST /api/persistent-agents/:id/archive": "write",
 	// New room from this room: a phone reads the dialog and makes a room with what a phone may carry (room-from-room.ts, deviceCarries).
 	"GET /api/persistent-agents/:id/new-room": "read",

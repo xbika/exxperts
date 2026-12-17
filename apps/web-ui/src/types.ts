@@ -1557,6 +1557,8 @@ export interface PersistentAgentStatus {
 	/** The last message the person put out of view with Clear screen. */
 	clearedUpTo?: string;
 	displayName?: string;
+	/** The person's name in this room. The room list leaves it out; the one-room status carries it. */
+	userName?: string;
 	description?: string;
 	/** The room list leaves it out; the one-room status carries it. */
 	role?: string;
@@ -1653,6 +1655,20 @@ export interface PersistentAgentRenameResponse {
 	constitutionUpdated: boolean;
 	constitutionAnchors: { heading: boolean; identity: boolean };
 	/** Word-boundary exact mentions of the old name in the room's learned memory. */
+	memoryMentions: { count: number; lines: PersistentAgentRenameMemoryMention[] };
+	memoryUpdated: boolean;
+	archivedL1b: string | null;
+}
+
+export interface PersistentAgentUserRenameResponse {
+	agentId: PersistentAgentId;
+	userName: string;
+	previousUserName: string;
+	updatedAt: number;
+	dryRun: boolean;
+	/** True when every constitution line that names the person matched and was rewritten. */
+	constitutionUpdated: boolean;
+	/** Word-boundary exact mentions of the old name, or of what the room called the person, in the room's learned memory. */
 	memoryMentions: { count: number; lines: PersistentAgentRenameMemoryMention[] };
 	memoryUpdated: boolean;
 	archivedL1b: string | null;

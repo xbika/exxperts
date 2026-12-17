@@ -2,7 +2,7 @@ import fs from "node:fs";
 import path from "node:path";
 import type { PersistentAgentId } from "./persistent-agent-types.js";
 import { type AgentJson, assertPersistentRoomNotHeldByAnotherProcess, createPersistentAgentInstance, isPersistentAgentArchived, writeFileAtomic } from "./persistent-agent-store.js";
-import { assertPersistentAgentDisplayNameAvailable, collapseHumanWhitespace, normalizePersistentAgentDisplayName } from "./persistent-agent-create.js";
+import { assertPersistentAgentDisplayNameAvailable, collapseHumanWhitespace, defaultPreferredUserAddress, normalizePersistentAgentDisplayName, normalizeRequiredHumanName } from "./persistent-agent-create.js";
 import type { RoomViewer } from "./persistent-agent-status.js";
 import { refuseContentWriteOf } from "./room-content-source.js";
 import { restoreMemoryFile, type MemoryEditEventRecord } from "./memory-entries-store.js";
@@ -301,4 +301,161 @@ export function renamePersistentAgent(agentIdRaw: string, displayNameRaw: unknow
 		memoryUpdated,
 		archivedL1b: archivedL1bRelPath,
 	};
+}
+
+export interface PersistentAgentUserRenameResult {
+	agentId: PersistentAgentId;
+	userName: string;
+	previousUserName: string;
+	updatedAt: number;
+	dryRun: boolean;
+	/** True when every constitution anchor that named the person matched and was rewritten. */
+	constitutionUpdated: boolean;
+	/** Word-boundary exact mentions of the old name, or of what the room called the person, in L1b/current.md. */
+	memoryMentions: { count: number; lines: PersistentAgentRenameMemoryMention[] };
+	memoryUpdated: boolean;
+	archivedL1b: string | null;
+}
+
+/** The old name's mentions, then what the room called the person in what is left: the same name never counts twice. */
+function userNameRewrite(text: string, previous: { full: string; called: string }, next: { full: string; called: string }): { text: string; indexes: number[] } {
+	const fullAt = findWholeNameMentionIndexes(text, previous.full);
+	if (previous.called === previous.full) return { text: replaceNameMentions(text, fullAt, previous.full, next.full), indexes: fullAt };
+	// The short name is looked for outside the full name's mentions, on the text as it was, so a preview's lines are the file's.
+	const inFull = (at: number) => fullAt.some((start) => at >= start && at < start + previous.full.length);
+	const calledAt = findWholeNameMentionIndexes(text, previous.called).filter((at) => !inFull(at));
+	const all = [...fullAt.map((at) => ({ at, from: previous.full, to: next.full })), ...calledAt.map((at) => ({ at, from: previous.called, to: next.called }))].sort((a, b) => a.at - b.at);
+	let out = "";
+	let prev = 0;
+	for (const hit of all) {
+		out += text.slice(prev, hit.at) + hit.to;
+		prev = hit.at + hit.from.length;
+	}
+	return { text: out + text.slice(prev), indexes: all.map((hit) => hit.at) };
+}
+
+/**
+ * Changes the person's name in a room, as a room rename changes the room's: what the
+ * room calls them follows, as at creation (the name's first word). agent.json keeps it;
+ * the constitution is rewritten at the three Identity lines that name the person, matched
+ * against the stored names; mentions in the learned memory (L1b/current.md) are replaced,
+ * never blind: `dryRun: true` returns the lines first, and an apply keeps the copy before.
+ * A thread's frozen boot prompt keeps the old name, so the per-turn identity stanza says
+ * the new one from here (buildPersistentAgentCurrentIdentitySection).
+ */
+export function renamePersistentAgentUser(agentIdRaw: string, userNameRaw: unknown, options: { dryRun?: boolean } = {}): PersistentAgentUserRenameResult {
+	refuseContentWriteOf(agentIdRaw);
+	const instance = createPersistentAgentInstance(agentIdRaw);
+	const fail = (message: string, statusCode: number): never => {
+		const error = new Error(message);
+		(error as any).statusCode = statusCode;
+		throw error;
+	};
+	if (!fs.existsSync(instance.rootDir)) fail(`persistent agent not found: ${instance.agentId}`, 404);
+	const meta = instance.readAgentJson();
+	if (!meta) return fail("agent.json is missing or invalid JSON", 409);
+	if (isPersistentAgentArchived(meta)) fail(`cannot change your name in an archived room: ${instance.agentId}`, 409);
+	let userName = "";
+	try {
+		userName = normalizeRequiredHumanName(userNameRaw, "Your name is required.");
+	} catch (error) {
+		fail((error as Error).message, 400);
+	}
+	// Every whole mention in the memory file is rewritten: a name that starts like a heading or a comment could stand alone on a line as one.
+	if (/^(?:#|<!--)/.test(userName)) fail("Your name can't start with # or <!--. Choose another name.", 400);
+	const previousUserName = collapseHumanWhitespace(String(meta.user?.displayName ?? ""));
+	const previousCalled = collapseHumanWhitespace(String(meta.user?.preferredAddress ?? "")) || defaultPreferredUserAddress(previousUserName);
+	if (userName === previousUserName) fail(`your name is already ${userName}`, 400);
+	assertPersistentRoomNotHeldByAnotherProcess(instance.agentId, "change your name in it");
+	const called = defaultPreferredUserAddress(userName);
+	const previous = { full: previousUserName, called: previousCalled };
+	const next = { full: userName, called };
+
+	// L1a: the Identity lines that name the person (nothing written yet).
+	let nextL1a: string | null = null;
+	let constitutionUpdated = false;
+	if (previousUserName) {
+		let l1a: string | null = null;
+		try {
+			l1a = instance.readL1a(meta);
+		} catch {
+			l1a = null;
+		}
+		if (l1a !== null) {
+			const anchors = [
+				[`You work with **${previous.full}**`, `You work with **${next.full}**`],
+				[`refer to the user as **${previous.called}**`, `refer to the user as **${next.called}**`],
+				[`Your job is to help ${previous.called} think`, `Your job is to help ${next.called} think`],
+			] as const;
+			let rewritten = l1a;
+			let matched = 0;
+			for (const [from, to] of anchors) {
+				if (!rewritten.includes(from)) continue;
+				rewritten = rewritten.replace(from, to);
+				matched += 1;
+			}
+			constitutionUpdated = matched === anchors.length;
+			if (matched > 0) nextL1a = rewritten;
+		}
+	}
+
+	const scan = (l1b: string | null) => {
+		const rewrite = l1b !== null && previousUserName ? userNameRewrite(l1b, previous, next) : { text: l1b ?? "", indexes: [] };
+		return { rewrite, mentions: { count: rewrite.indexes.length, lines: l1b !== null ? nameMentionLinePreviews(l1b, rewrite.indexes) : [] } };
+	};
+	const readL1b = () => {
+		try {
+			return instance.readL1b(meta);
+		} catch {
+			return null;
+		}
+	};
+	const updatedAt = Date.now();
+	if (options.dryRun === true) {
+		return { agentId: instance.agentId, userName, previousUserName, updatedAt, dryRun: true, constitutionUpdated, memoryMentions: scan(readL1b()).mentions, memoryUpdated: false, archivedL1b: null };
+	}
+
+	// Apply, on the memory as it is now: a write that landed after the preview is renamed too, never reverted.
+	const freshL1b = readL1b();
+	const { rewrite, mentions } = scan(freshL1b);
+	let archivedL1b: string | null = null;
+	let memoryUpdated = false;
+	if (freshL1b !== null && rewrite.indexes.length > 0) {
+		const written = restoreMemoryFile(instance.agentId, {
+			restoredL1b: rewrite.text,
+			snapshotLabel: "rename",
+			duringTurn: true,
+			now: new Date(updatedAt),
+			eventRecord: (input) => {
+				const eventRecordPath = instance.memoryEditEventRecordPath(input.writeId);
+				const record: MemoryEditEventRecord = {
+					schemaVersion: 1,
+					operation: "memory_edit",
+					kind: "rename",
+					agentId: input.agentId,
+					memoryEditId: input.writeId,
+					approvedAt: input.now.toISOString(),
+					paths: {
+						archivedL1bRelPath: instance.rootRelativePath(input.archivedL1bPath),
+						updatedL1bRelPath: instance.rootRelativePath(input.updatedL1bPath),
+						eventRelPath: instance.rootRelativePath(eventRecordPath),
+					},
+					budget: {
+						budgetTokens: input.budgetAfter.budgetTokens,
+						reviewTargetTokensBefore: input.budgetBefore.reviewTargetTokens,
+						reviewTargetTokensAfter: input.budgetAfter.reviewTargetTokens,
+						overBudgetBefore: input.budgetBefore.overBudget,
+						overBudgetAfter: input.budgetAfter.overBudget,
+					},
+				};
+				return { eventRecordPath, record };
+			},
+		});
+		archivedL1b = path.relative(instance.rootDir, written.archivedL1bPath);
+		memoryUpdated = true;
+	}
+	if (nextL1a !== null) writeFileAtomic(instance.l1aPath(meta), nextL1a);
+	const updatedMeta: AgentJson = { ...(meta as AgentJson), user: { displayName: userName, preferredAddress: called, renamedAt: updatedAt }, updatedAt };
+	writeFileAtomic(instance.agentJsonPath(), JSON.stringify(updatedMeta, null, 2) + "\n");
+	return { agentId: instance.agentId, userName, previousUserName, updatedAt, dryRun: false, constitutionUpdated, memoryMentions: mentions, memoryUpdated, archivedL1b };
 }

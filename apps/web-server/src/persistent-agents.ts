@@ -70,7 +70,7 @@ export { assertPersistentAgentDisplayNameAvailable, normalizePersistentAgentDisp
 export type { PersistentAgentL1aMarker, PersistentAgentConstitutionUpgradePlan, PersistentAgentConstitutionUpgradeResult, PersistentAgentConstitutionUpgradeGate } from "./persistent-agent-create.js";
 export { archivePersistentAgent, getPersistentAgentLifecycleCounts, listArchivedPersistentAgents, restorePersistentAgent, sweepPersistentAgentPurgeTombstones, purgePersistentAgent } from "./persistent-agent-archive.js";
 export type { PersistentAgentArchiveOptions, PersistentAgentArchiveResult, PersistentAgentLifecycleCounts, ArchivedPersistentAgentSummary, PersistentAgentRestoreResult, PersistentAgentPurgeOptions, PersistentAgentPurgeResult, PersistentAgentPurgeBusyReason } from "./persistent-agent-archive.js";
-export { renamePersistentAgent } from "./persistent-agent-rename.js";
+export { renamePersistentAgent, renamePersistentAgentUser } from "./persistent-agent-rename.js";
 export type { PersistentAgentRenameMemoryMention, PersistentAgentRenameResult } from "./persistent-agent-rename.js";
 export { getPersistentRoomInstructions, getPersistentRoomInstructionsView, savePersistentRoomGlobalInstructionsEnabled, savePersistentRoomInstructions, classifyPersistentRoomBackgroundRunTarget } from "./persistent-agent-room-settings.js";
 export type { PersistentRoomInstructionsView } from "./persistent-agent-room-settings.js";

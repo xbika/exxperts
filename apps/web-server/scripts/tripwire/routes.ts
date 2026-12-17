@@ -174,6 +174,7 @@ export const SWEPT_ROUTES: readonly string[] = [
 	"POST /api/persistent-agents/:id/tasks/:taskId/removed",
 	"POST /api/persistent-agents/:id/tasks/:taskId/viewed",
 	"POST /api/persistent-agents/:id/threads/:threadId/forget-messages",
+	"POST /api/persistent-agents/:id/your-name",
 	"POST /api/persistent-agents/:targetId/consult",
 	"POST /api/remote/devices/capability",
 	"POST /api/remote/devices/revoke",

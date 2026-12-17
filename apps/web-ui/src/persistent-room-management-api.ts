@@ -1,7 +1,7 @@
 import { apiFetch, fetchJson as fetchJsonWithCode } from "./api";
 import { McpRequestError } from "./mcp-api";
 import { isTurnRunningRefusal, removalTurnRunningLine, type RoomRemoval } from "./turn-running-words";
-import type { ArchivedPersistentAgentSummary, PersistentAgentArchiveRequest, PersistentAgentArchiveResponse, PersistentAgentId, PersistentAgentLifecycleCounts, PersistentAgentPurgeBusyReason, PersistentAgentPurgeResponse, PersistentAgentRenameResponse, PersistentAgentRestoreResponse, PersistentRoomBashSettings, PersistentRoomProtection } from "./types";
+import type { ArchivedPersistentAgentSummary, PersistentAgentArchiveRequest, PersistentAgentArchiveResponse, PersistentAgentId, PersistentAgentLifecycleCounts, PersistentAgentPurgeBusyReason, PersistentAgentPurgeResponse, PersistentAgentRenameResponse, PersistentAgentRestoreResponse, PersistentAgentUserRenameResponse, PersistentRoomBashSettings, PersistentRoomProtection } from "./types";
 
 const PURGE_BUSY_REASONS: readonly PersistentAgentPurgeBusyReason[] = ["room_lock", "turn_in_flight", "detached_cooking", "specialist_running"];
 
@@ -102,6 +102,18 @@ export function renamePersistentRoom(agentId: PersistentAgentId, displayName: st
 			body: JSON.stringify({ displayName, ...(options.dryRun ? { dryRun: true } : {}) }),
 		},
 		"Failed to rename room."
+	);
+}
+
+export function renamePersistentRoomUser(agentId: PersistentAgentId, userName: string, options: { dryRun?: boolean } = {}): Promise<PersistentAgentUserRenameResponse> {
+	return fetchJson<PersistentAgentUserRenameResponse>(
+		`/api/persistent-agents/${encodeURIComponent(agentId)}/your-name`,
+		{
+			method: "POST",
+			headers: { "Content-Type": "application/json" },
+			body: JSON.stringify({ userName, ...(options.dryRun ? { dryRun: true } : {}) }),
+		},
+		"Failed to change your name."
 	);
 }
 

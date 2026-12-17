@@ -386,11 +386,15 @@ export function buildPersistentAgentCurrentIdentitySection(agentIdRaw: string): 
 		const instance = createPersistentAgentInstance(agentIdRaw);
 		const meta = instance.readAgentJson();
 		const displayName = String(meta?.displayName ?? "").trim() || instance.agentId;
+		// Only once the person changed their name in the room's settings: every other room's stanza stays as it was.
+		const userName = meta?.user?.renamedAt ? String(meta.user.displayName ?? "").trim() : "";
+		const called = String(meta?.user?.preferredAddress ?? "").trim() || userName;
+		const person = userName ? ` The person you work with is now **${userName}**; call them **${called}**. If the constitution or memory name them otherwise, they were written before the change, and this name wins.` : "";
 		return `
 
 ## Current identity
 
-Your name is now **${displayName}**. If the constitution or memory call you by another name, they were written before a rename, and this name wins.`;
+Your name is now **${displayName}**. If the constitution or memory call you by another name, they were written before a rename, and this name wins.${person}`;
 	} catch {
 		return "";
 	}

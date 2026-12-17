@@ -10,6 +10,7 @@ import { RoomSkillsSection } from "./RoomSkillsSection";
 import { RoomConnectorsSection } from "./RoomConnectorsSection";
 import { RoomTasksPane } from "./room-tasks";
 import { RoomDangerZone } from "./RoomDangerZone";
+import { RoomYourNameRow } from "./room-your-name-row";
 import { confirmChoice } from "./confirm-dialog";
 import { SettingsDialog } from "./settings-dialog";
 import { SETTINGS_ICONS } from "./settings-icons";
@@ -341,6 +342,7 @@ export function RoomSettingsModal({ status, answering, onClose, onArchive, onPur
 					<div className="settings-joined">
 						{lookNext && nameRow}
 						{lookNext && renameMessages}
+						<RoomYourNameRow status={status} canChange={controls.changes} onRefresh={onRefresh} />
 						<RoomModelSection status={status} onRefresh={onRefresh} onOpenAiSetup={onOpenAiSetup ? (providerId) => closeThen(() => onOpenAiSetup(providerId)) : undefined} />
 					</div>
 					<div className="settings-part"><RoomInstructionsSection status={status} onDirtyChange={handleInstructionsDirtyChange} registerSave={registerInstructionsSave} /></div>

@@ -1,5 +1,5 @@
 import type { FastifyRequest } from "fastify";
-import { listPersistentAgents, PERSISTENT_AGENT_L1A_DEFAULT_MODE_ID, PERSISTENT_AGENT_L1A_MODES, createPersistentAgentFromScaffoldInput, createPersistentAgentInstance, renamePersistentAgent, archivePersistentAgent, listArchivedPersistentAgents, getPersistentAgentLifecycleCounts, restorePersistentAgent, purgePersistentAgent } from "./persistent-agents.js";
+import { listPersistentAgents, PERSISTENT_AGENT_L1A_DEFAULT_MODE_ID, PERSISTENT_AGENT_L1A_MODES, createPersistentAgentFromScaffoldInput, createPersistentAgentInstance, renamePersistentAgent, renamePersistentAgentUser, archivePersistentAgent, listArchivedPersistentAgents, getPersistentAgentLifecycleCounts, restorePersistentAgent, purgePersistentAgent } from "./persistent-agents.js";
 import { createRoomModelCatalog, resolveAiDefaults } from "./room-models.js";
 import { chooseLocalFolder, folderPickerPrompt, type LocalFolderPickerResult } from "./local-folder-picker.js";
 import { activeRoomLock } from "./server-install-root.js";
@@ -101,6 +101,23 @@ app.post("/api/persistent-agents", async (req, reply) => {
 		if (typeof explicitStatus === "number") return reply.code(explicitStatus).send({ error: message });
 		const isClientError = /required|must be|invalid persistent agent id|could not allocate unique persistent agent id/i.test(message);
 		return reply.code(isClientError ? 400 : 500).send({ error: message });
+	}
+});
+
+// The person's name in this room, changed as a rename changes the room's (persistent-agent-rename.ts).
+app.post("/api/persistent-agents/:id/your-name", async (req, reply) => {
+	const idRaw = String((req.params as any).id ?? "").trim();
+	try {
+		const body = (req.body ?? {}) as any;
+		return renamePersistentAgentUser(idRaw, body.userName, { dryRun: body.dryRun === true });
+	} catch (e) {
+		const message = (e as Error).message;
+		const statusCode = (e as any).statusCode ?? (/invalid persistent agent id/i.test(message) ? 400 : 500);
+		if (statusCode >= 500) {
+			app.log.error({ err: e }, "persistent-agent user rename failed");
+			return reply.code(statusCode).send({ error: "Changing your name failed because of a server error. Check the server logs for details." });
+		}
+		return reply.code(statusCode).send({ error: message });
 	}
 });
 

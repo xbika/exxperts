@@ -336,6 +336,8 @@ export interface PersistentAgentStatus {
 	/** A detached turn landed while nobody was connected; cleared when a session next binds to the room. */
 	unseenLandedAnswer?: PersistentAgentUnseenLandedAnswer;
 	displayName?: string;
+	/** The person's name in this room (agent.json user.displayName). */
+	userName?: string;
 	description?: string;
 	role?: string;
 	model?: { provider: string; model: string } | string;

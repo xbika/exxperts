@@ -66,6 +66,8 @@ interface AgentJson {
 	user?: {
 		displayName: string;
 		preferredAddress: string;
+		/** When the person last changed their name in the room's settings: the room is told the new one each turn. */
+		renamedAt?: number;
 	};
 	/** Optional legacy/status display hint only. Active execution uses thread/runtime locks resolved through the global active AI profile. */
 	model?: { provider: string; model: string };
