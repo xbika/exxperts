@@ -1,9 +1,11 @@
 import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode } from "react";
 import { shownRoomName } from "../../../web-server/src/room-name";
 import { ROOM_ORDER_MODES, type RoomOrderChoice, type RoomOrderMode } from "../../../web-server/src/room-order";
-import { sharedRoomLabel } from "../../../web-server/src/shared-room-label";
+import { roomControls, sharedRoomLabel } from "../../../web-server/src/shared-room-label";
 import type { AskChatSummary } from "../../../web-server/src/ask-chat";
 import { chatsMayChange, deleteChat, newChat, openChat, readAskChats, showAskChat, useAskYourRooms } from "../ask-your-rooms-store";
+import { ROOM_SETTINGS_LABEL } from "../memory-surface-copy";
+import { NEW_ROOM_FROM_ROOM_ENTRY } from "../new-room-from-room-copy";
 import { appRouteHash, followLink, type AppRoute } from "../app-route";
 import { roomGroups, type HomeRoomOrderView } from "../home-room-order";
 import { useRemoteClientContext } from "../remote-client-context";
@@ -15,11 +17,12 @@ import type { HomeRoomOrderFailedSave } from "../use-home-room-order";
 import { SHARED_USAGE_NAV, SHARED_USAGE_NAV_HOVER } from "../usage-words";
 import { CreateRoomPanel } from "./create-room-panel";
 import { confirmDialog } from "./confirm-dialog";
-import { ChevronDownIcon, ClockIcon, CloseIcon, HomeIcon, PlusIcon, RoomsIcon, SortIcon, WalletIcon } from "./icons";
+import { ChevronDownIcon, ClockIcon, CloseIcon, GearIcon, HomeIcon, PlusIcon, RoomsIcon, SortIcon, WalletIcon } from "./icons";
 import { roomActivityMark, type RoomActivityMark } from "./launcher-room-card";
 import type { ArchivedRooms } from "./landing";
 import { ConfigMenu, RemoteOnPill, SignedInAs, type AppearancePreference, type ThemeMode } from "./product-shell";
-import { RoomMenu } from "./room-menu";
+import { RoomMenu, type RoomMenuItem } from "./room-menu";
+import type { SettingsPane } from "./RoomSettingsModal";
 import { ROOM_ORDER_LABELS, ROOM_SORT_MIN_ROOMS, roomOrderLine } from "./RoomSortControl";
 import { useEscapeKey } from "./use-escape-key";
 
@@ -57,6 +60,10 @@ export interface RoomsSidebarProps {
 	appearance: AppearancePreference;
 	onSetAppearance: (pref: AppearancePreference) => void;
 	onSettings: (section?: "remote") => void;
+	/** A room row's gear and ⋯: that room's settings, at a pane, over the page the person is on. */
+	onRoomSettings?: (roomId: PersistentAgentId, pane?: SettingsPane) => void;
+	/** A room row's ⋯: New room from that room, over the page the person is on. */
+	onNewRoomFrom?: (roomId: PersistentAgentId) => void;
 }
 
 /**
@@ -67,7 +74,7 @@ export interface RoomsSidebarProps {
  * and Signed in as. Its right edge sets its width; at phone width it is a
  * drawer (both in sidebar-collapse.tsx).
  */
-export function RoomsSidebar({ screen, statuses, backgroundReadyRooms, order, failedSave, onChooseOrder, onArrange, archived, onGo, onOpenArchived, onNewRoom, theme, appearance, onSetAppearance, onSettings }: RoomsSidebarProps) {
+export function RoomsSidebar({ screen, statuses, backgroundReadyRooms, order, failedSave, onChooseOrder, onArrange, archived, onGo, onOpenArchived, onNewRoom, theme, appearance, onSetAppearance, onSettings, onRoomSettings, onNewRoomFrom }: RoomsSidebarProps) {
 	const remoteClient = useRemoteClientContext();
 	const { sharedServer } = remoteClient;
 	const readOnly = remoteClient.remote && remoteClient.capability === "read-only";
@@ -110,12 +117,31 @@ export function RoomsSidebar({ screen, statuses, backgroundReadyRooms, order, fa
 		const mark = markOf(status);
 		const route: AppRoute = { screen: "room", agentId: status.id };
 		return (
-			<li key={status.id} className={draggedId === status.id ? "is-dragged" : undefined} {...moves(status.id)}>
+			<li key={status.id} className={`rooms-sidebar-item${draggedId === status.id ? " is-dragged" : ""}`} {...moves(status.id)}>
 				<a draggable={false} className={`rooms-sidebar-row${current ? " is-current" : ""}${mark === "answer-ready" ? " is-unseen" : ""}`} href={appRouteHash(route)} aria-current={current ? "page" : undefined} onClick={(event) => followLink(event, () => go(route))}>
 					<span className="rooms-sidebar-name">{sharedRoomLabel(shownRoomName(status.displayName) || status.id, status.sharing)}</span>
 					{mark && mark !== "locked" && <RoomMark mark={mark} />}
 				</a>
+				{roomTools(status)}
 			</li>
+		);
+	};
+	// A room's ⋯ and gear, so its settings need no visit: what its top bar's offer that needs no open chat. Out of the
+	// Tab order, which goes from row to row; the room's own top bar has both for the keyboard.
+	const roomTools = (status: PersistentAgentStatus) => {
+		if (readOnly || !onRoomSettings || !status.exists) return null;
+		const controls = roomControls(status.sharing);
+		const name = shownRoomName(status.displayName) || status.id;
+		const items: RoomMenuItem[] = [
+			...(controls.changes ? [{ label: "Rename…", onPick: () => onRoomSettings(status.id, "general") }] : []),
+			...(controls.changes && !sharedServer && onNewRoomFrom ? [{ label: NEW_ROOM_FROM_ROOM_ENTRY, onPick: () => onNewRoomFrom(status.id) }] : []),
+			{ label: controls.ownerOnly ? "Archive or delete…" : "Conversation…", danger: controls.ownerOnly, apart: controls.changes, onPick: () => onRoomSettings(status.id, "danger") },
+		];
+		return (
+			<span className="rooms-sidebar-tools">
+				<RoomMenu items={items} label={`More for ${name}`} fixed tabIndex={-1} />
+				<button type="button" tabIndex={-1} className="rs-btn rs-btn-icon rs-btn-sm" aria-label={`${ROOM_SETTINGS_LABEL}: ${name}`} title={ROOM_SETTINGS_LABEL} onClick={() => onRoomSettings(status.id)}><GearIcon strokeWidth={1.3} /></button>
+			</span>
 		);
 	};
 	// A Home chat: opens it on Home; its ⋯ deletes it, its words in no file after.

@@ -819,6 +819,9 @@ export function App() {
 	const [exportNotice, setExportNotice] = useState<{ kind: "success" | "error"; text: string } | null>(null);
 	// New room from this room: the dialog open on a room, with a name filled in from the card; and what Undo couldn't do.
 	const [newRoomDialog, setNewRoomDialog] = useState<{ roomId: PersistentAgentId; name?: string } | null>(null);
+	// A room's settings or New room from it, asked from its sidebar row for a room that isn't the one open.
+	const [sidebarRoomSettings, setSidebarRoomSettings] = useState<{ roomId: PersistentAgentId; pane?: SettingsPane } | null>(null);
+	const [sidebarNewRoomFrom, setSidebarNewRoomFrom] = useState<PersistentAgentId | null>(null);
 	// An Undo the server refused: its words, and whether it only has to wait (a quiet notice) or failed (an error).
 	const [newRoomNotice, setNewRoomNotice] = useState<{ text: string; wait: boolean } | null>(null);
 	// Desktop app only: the done-moment also reaches the OS notification
@@ -11086,7 +11089,29 @@ export function App() {
 			appearance={appearance}
 			onSetAppearance={setAppearance}
 			onSettings={openSettings}
+			onRoomSettings={(roomId, pane) => { if (screen.page === "room" && screen.roomId === roomId && persistentChat?.agentId === roomId) openRoomSettings(pane); else setSidebarRoomSettings({ roomId, pane }); }}
+			onNewRoomFrom={(roomId) => { if (screen.page === "room" && screen.roomId === roomId && persistentChat?.agentId === roomId) setNewRoomDialog({ roomId }); else setSidebarNewRoomFrom(roomId); }}
 		/>
+	);
+	const sidebarSettingsRoom = sidebarRoomSettings ? roomStatusOf(sidebarRoomSettings.roomId) ?? null : null;
+	const sidebarRoomNodes = (
+		<>
+			{sidebarSettingsRoom && (
+				<RoomSettingsModal status={sidebarSettingsRoom} initialPane={sidebarRoomSettings?.pane} onClose={() => setSidebarRoomSettings(null)} onArchive={archivePersistentAgentRoom} onPurge={purgePersistentAgentRoom} onRefresh={refreshPersistentAgentStatus} onOpenSkillsLibrary={openSkillsLibrary} onOpenConnectors={() => openSettings("connectors")} />
+			)}
+			{sidebarNewRoomFrom && (
+				<NewRoomFromRoomDialog
+					roomId={sidebarNewRoomFrom}
+					onClose={() => setSidebarNewRoomFrom(null)}
+					onCreated={(roomId, stillOpen) => {
+						void refreshPersistentAgentStatus();
+						if (!stillOpen) return;
+						setSidebarNewRoomFrom(null);
+						openRoomById(roomId);
+					}}
+				/>
+			)}
+		</>
 	);
 	// One What's new, on whatever page the app opens, a room included; never over the room's opening screen.
 	const whatsNewNode = whatsNew && !openingRoomFromAddress ? <WhatsNewDialog sections={whatsNew.sections} onClose={dismissWhatsNew} /> : null;
@@ -11096,6 +11121,7 @@ export function App() {
 			{whatsNewNode}
 			{content}
 			{createRoomNode}
+			{sidebarRoomNodes}
 			{settingsOverlayNode}
 			{personChanged && <PersonChangedCover kind={personChanged} onReload={reloadForNewPerson} />}
 		</>
@@ -11932,6 +11958,7 @@ export function App() {
 					{exportCollision && <ExportCollisionDialog collision={exportCollision} onClose={() => setExportCollision(null)} />}
 					{whatsNewNode}
 					{createRoomNode}
+					{sidebarRoomNodes}
 					{/* The app's own Settings, whatever the room behind them lets this person change. */}
 					<RoomReadOnly.Provider value={false}>{settingsOverlayNode}</RoomReadOnly.Provider>
 					{newRoomDialog && persistentChat?.agentId === newRoomDialog.roomId && (
