@@ -183,7 +183,7 @@ export function MemoryAsk({ open, onOpen }: { open: boolean; onOpen: (open: bool
 		<div className="memory-chat">
 			<div className="memory-chat-head">
 				<button type="button" onClick={() => onOpen(false)}>← Home</button>
-				{(exchanges.length > 0 || kept.is === "unreadable") && <button type="button" onClick={() => { void newChat(); box.current?.focus(); }}>Clear chat</button>}
+				{(exchanges.length > 0 || kept.is === "unreadable") && <button type="button" onClick={() => { void newChat(); box.current?.focus(); }}>New chat</button>}
 			</div>
 			<div className="memory-chat-thread">
 				{exchanges.map((turn) => (

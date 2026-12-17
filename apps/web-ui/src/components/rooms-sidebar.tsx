@@ -2,6 +2,8 @@ import { useEffect, useLayoutEffect, useRef, useState, type KeyboardEvent as Rea
 import { shownRoomName } from "../../../web-server/src/room-name";
 import { ROOM_ORDER_MODES, type RoomOrderChoice, type RoomOrderMode } from "../../../web-server/src/room-order";
 import { sharedRoomLabel } from "../../../web-server/src/shared-room-label";
+import type { AskChatSummary } from "../../../web-server/src/ask-chat";
+import { chatsMayChange, deleteChat, newChat, openChat, readAskChats, showAskChat, useAskYourRooms } from "../ask-your-rooms-store";
 import { appRouteHash, followLink, type AppRoute } from "../app-route";
 import { roomGroups, type HomeRoomOrderView } from "../home-room-order";
 import { useRemoteClientContext } from "../remote-client-context";
@@ -12,10 +14,12 @@ import type { ArchivedPersistentAgentSummary, PersistentAgentCreateRequest, Pers
 import type { HomeRoomOrderFailedSave } from "../use-home-room-order";
 import { SHARED_USAGE_NAV, SHARED_USAGE_NAV_HOVER } from "../usage-words";
 import { CreateRoomPanel } from "./create-room-panel";
+import { confirmDialog } from "./confirm-dialog";
 import { ChevronDownIcon, ClockIcon, CloseIcon, HomeIcon, PlusIcon, RoomsIcon, SortIcon, WalletIcon } from "./icons";
 import { roomActivityMark, type RoomActivityMark } from "./launcher-room-card";
 import type { ArchivedRooms } from "./landing";
 import { ConfigMenu, RemoteOnPill, SignedInAs, type AppearancePreference, type ThemeMode } from "./product-shell";
+import { RoomMenu } from "./room-menu";
 import { ROOM_ORDER_LABELS, ROOM_SORT_MIN_ROOMS, roomOrderLine } from "./RoomSortControl";
 import { useEscapeKey } from "./use-escape-key";
 
@@ -28,7 +32,7 @@ export type SidebarScreen = { page: "home" | "memory" | "scheduled" | "dashboard
 // draws a sidebar of its own: which groups are open, and how far the list is
 // scrolled. Page state only; a reload starts afresh. Shared with me starts
 // open (its rows carry marks), Archived folded.
-const kept = { sharedOpen: true, archivedOpen: false, scrollTop: 0 };
+const kept = { sharedOpen: true, archivedOpen: false, chatsOpen: true, scrollTop: 0 };
 // Whether Rooms is folded is this browser's own choice, kept over a reload.
 const ROOMS_FOLDED_KEY = "exxperts.sidebar-rooms-folded";
 const readRoomsFolded = (): boolean => { try { return localStorage.getItem(ROOMS_FOLDED_KEY) === "1"; } catch { return false; } };
@@ -69,6 +73,10 @@ export function RoomsSidebar({ screen, statuses, backgroundReadyRooms, order, fa
 	const readOnly = remoteClient.remote && remoteClient.capability === "read-only";
 	const [sharedOpen, setSharedOpen] = useState(kept.sharedOpen);
 	const [archivedOpen, setArchivedOpen] = useState(kept.archivedOpen);
+	const [chatsOpen, setChatsOpen] = useState(kept.chatsOpen);
+	const asked = useAskYourRooms();
+	useEffect(() => { if (!readOnly) void readAskChats(); }, [readOnly]);
+	const chats = readOnly ? [] : asked.chats ?? [];
 	const [roomsFolded, setRoomsFolded] = useState(readRoomsFolded);
 	const foldRooms = () => {
 		try { localStorage.setItem(ROOMS_FOLDED_KEY, roomsFolded ? "0" : "1"); } catch { /* not kept: the rooms show next time */ }
@@ -110,6 +118,26 @@ export function RoomsSidebar({ screen, statuses, backgroundReadyRooms, order, fa
 			</li>
 		);
 	};
+	// A Home chat: opens it on Home; its ⋯ deletes it, its words in no file after.
+	// The chat on screen is the one this page holds, whatever the list's last read said.
+	const onScreen = (chat: AskChatSummary) => screen.page === "memory" && asked.shown && asked.kept.is === "server" && asked.kept.chatId === chat.chatId;
+	const mayChange = chatsMayChange(asked);
+	const deleteAsking = async (chat: AskChatSummary) => {
+		const ok = await confirmDialog({ title: "Delete this chat?", body: `“${chat.title}” and its answers are removed from this computer. This can't be undone.`, confirmLabel: "Delete", danger: true });
+		if (ok) void deleteChat(chat.chatId);
+	};
+	const chatRow = (chat: AskChatSummary) => (
+		<li key={chat.chatId} className="rooms-sidebar-item">
+			<a className={`rooms-sidebar-row${onScreen(chat) ? " is-current" : ""}`} href={appRouteHash({ screen: "memory" })} aria-current={onScreen(chat) ? "page" : undefined} title={chat.title} onClick={(event) => followLink(event, () => { go({ screen: "memory" }); void openChat(chat.chatId); })}>
+				<span className="rooms-sidebar-name">{chat.title}</span>
+			</a>
+			<span className="rooms-sidebar-tools">
+				<RoomMenu items={[{ label: "Delete…", danger: true, disabled: !mayChange, title: mayChange ? undefined : "Wait for the answer first", onPick: () => void deleteAsking(chat) }]} label={`More for ${chat.title}`} fixed tabIndex={-1} />
+			</span>
+		</li>
+	);
+	// A new chat starts on Home's own box; the one on screen is put aside, in the list.
+	const startChat = () => { go({ screen: "memory" }); showAskChat(false); void newChat(); };
 	const archivedRow = (room: ArchivedPersistentAgentSummary) => (
 		<li key={room.id}>
 			<a className="rooms-sidebar-row is-archived" href={appRouteHash({ screen: "home" })} onClick={(event) => followLink(event, () => { closeSidebarOnPhone(); onOpenArchived(room.id); })}>
@@ -132,7 +160,7 @@ export function RoomsSidebar({ screen, statuses, backgroundReadyRooms, order, fa
 				</div>
 			</div>
 			<nav className="product-nav" aria-label="Pages">
-				<button type="button" {...page("memory")} onClick={() => go({ screen: "memory" })} title="Ask your rooms, and see what is open and new"><HomeIcon size={14} />Home</button>
+				<button type="button" {...page("memory")} onClick={() => { showAskChat(false); go({ screen: "memory" }); }} title="Ask your rooms, and see what is open and new"><HomeIcon size={14} />Home</button>
 				<button type="button" {...page("home")} onClick={() => go({ screen: "home" })} title="Your rooms, one per project or topic"><RoomsIcon size={14} />All rooms</button>
 				<button type="button" {...page("scheduled")} onClick={() => go({ screen: "scheduled" })} title="What your rooms do on their own, and when"><ClockIcon size={14} />Scheduled</button>
 				{sharedServer
@@ -140,6 +168,22 @@ export function RoomsSidebar({ screen, statuses, backgroundReadyRooms, order, fa
 					: <button type="button" {...page("dashboard")} onClick={() => go({ screen: "dashboard" })} title="What you've used, and what it cost"><WalletIcon size={14} />Usage</button>}
 			</nav>
 			<div className="rooms-sidebar-scroll" ref={scrollRef} onScroll={(event) => { kept.scrollTop = event.currentTarget.scrollTop; }}>
+				{chats.length > 0 && (
+					<nav className="rooms-sidebar-group" aria-labelledby="rooms-sidebar-chats-label">
+						<div className="rooms-sidebar-head">
+							<h2 className="rooms-sidebar-label" id="rooms-sidebar-chats-label">
+								<button type="button" className="rooms-sidebar-head-fold" aria-expanded={chatsOpen} aria-controls="rooms-sidebar-chats" onClick={() => setChatsOpen((value) => (kept.chatsOpen = !value))}>
+									Chats
+									<span className="rooms-sidebar-chevron" aria-hidden="true"><ChevronDownIcon size={12} /></span>
+								</button>
+							</h2>
+							<span className="rooms-sidebar-head-tools">
+								<button type="button" className="rooms-sidebar-sort-btn" aria-label="New chat on Home" title="New chat on Home" disabled={!mayChange} onClick={startChat}><PlusIcon size={16} /></button>
+							</span>
+						</div>
+						{chatsOpen && <ul className="rooms-sidebar-list" id="rooms-sidebar-chats">{chats.map(chatRow)}</ul>}
+					</nav>
+				)}
 				{(yours.length > 0 || !readOnly) && (
 					<nav className="rooms-sidebar-group" aria-labelledby="rooms-sidebar-rooms">
 						<div className={`rooms-sidebar-head${yours.length === 0 ? " is-empty" : ""}`}>

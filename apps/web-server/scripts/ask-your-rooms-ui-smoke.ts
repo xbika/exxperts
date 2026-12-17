@@ -1,4 +1,4 @@
-// Ask your rooms in the browser: the chat is kept until Clear chat, across
+// Ask your rooms in the browser: the chat is kept until New chat, across
 // leaving Home, a reload and a restart, and an answer says which rooms it
 // couldn't read yet.
 //
@@ -7,17 +7,17 @@
 // A2  a question left while it is answered (by leaving, or by a reload) finds its answer, after one model call
 // A3  after a restart the chat is back; a question the restart cut says so at the
 //     open page's next read, without waiting out the two-minute limit, and shows once
-// A4  Clear chat empties the chat, the draft and the picks, and an answer held past it lands nowhere
+// A4  New chat empties the chat, the draft and the picks, and an answer held past it lands nowhere
 // A4b a second window drops a cleared chat within one poll, and at once when shown again; its
-//     question sent before it knew, or held past Clear chat, saves nothing, calls no model, and is back in the box
-//     within one poll; a read answered after Clear chat, here or in the other window, puts nothing back;
+//     question sent before it knew, or held past New chat, saves nothing, calls no model, and is back in the box
+//     within one poll; a read answered after New chat, here or in the other window, puts nothing back;
 //     a question whose request never arrives stays on screen, cut, and in an empty box, in the order it
 //     was asked, on screen and in what the model is sent
 // A4c a chat over 1 MiB takes a follow-up in a small request, and the model gets the same last six messages
 // A5  with Home's open items failing the chat shows and asking works
 // A6  a picked room archived leaves the picks; the last one gone with two rooms left, Ask waits for a pick
 // A7  a chat that can't be read: Home says nothing of it, and Ask there opens the chat, which says so and greys Ask,
-//     sending nothing; Clear chat starts it over; so it does for a full chat,
+//     sending nothing; New chat starts it over; so it does for a full chat,
 //     and when clearing fails it says so in view
 // A8  rooms picked while the kept chat is still being read stay picked: only they are asked
 // A9  the box takes 2,000 characters at most and says how many are left near the end, and such a question reaches the
@@ -25,7 +25,7 @@
 //     answered; the same words typed again once its answer began stay there, also when its stream is cut, and so do
 //     the same words typed again over the question a cut put back
 //     [control: far from the end there is no count]
-// A10 Clear chat pressed while a question is out and still in the box, held on its way: the answer's first words empty
+// A10 New chat pressed while a question is out and still in the box, held on its way: the answer's first words empty
 //     the box and a cut puts the question back (typed with a space after it too), and once the chat is cleared the box
 //     is empty too; the same words she types again after the press stay
 // B1  an answer's note names a room with a message not remembered, and no empty, closed, file-only or
@@ -235,7 +235,7 @@ try {
 		const toAllRooms = (target: Page) => target.locator(".product-nav").getByRole("button", { name: "All rooms", exact: true }).click();
 		const box = (target: Page) => target.locator(".memory-ask-box textarea");
 		const askButton = (target: Page) => target.locator(".memory-ask-box .send-btn");
-		const newQuestion = (target: Page) => target.getByRole("button", { name: "Clear chat", exact: true });
+		const newQuestion = (target: Page) => target.getByRole("button", { name: "New chat", exact: true });
 		const questions = (target: Page) => target.locator(".memory-chat-turn .bubble.user").allInnerTexts();
 		const answers = (target: Page) => target.locator(".memory-chat-turn .bubble:not(.user)");
 		const cuts = (target: Page) => target.locator(".memory-chat-line").filter({ hasText: "No answer came." }).filter({ has: target.getByRole("button", { name: "Ask again" }) });
@@ -403,7 +403,7 @@ try {
 		assert(memoryAsks.length === calls + 2, `A2 after a reload one model call, and one for the question asked meanwhile, got ${memoryAsks.length - calls}`);
 		ok("A2 a question left while it is answered, by leaving or by a reload, finds its answer after one model call");
 
-		// A4 Clear chat.
+		// A4 New chat.
 		await ask(page, "Hold on QWORD-HOLD4?", false);
 		await waitUntil(() => held.length === 1, "A4 the model holds the question");
 		await pick(page, "Client Brief");
@@ -418,7 +418,7 @@ try {
 		assert((await questions(page)).length === 0 && await page.getByText("AWORD-HOLD4").count() === 0, "A4 the held answer lands nowhere on screen");
 		assert(keptChat().exchanges.length === 0 && !fs.readFileSync(chatFile, "utf-8").includes("HOLD4"), "A4 nor on disk");
 		assert(await box(page).inputValue() === "" && await picked(page) === "All rooms", "A4 the draft and the picks are cleared");
-		ok("A4 Clear chat empties the chat, the draft and the picks, and a held answer lands nowhere");
+		ok("A4 New chat empties the chat, the draft and the picks, and a held answer lands nowhere");
 
 		// A3 after a restart.
 		await ask(page, "Before the restart QWORD-a3?");
@@ -455,7 +455,7 @@ try {
 		const dropped = Date.now();
 		await waitUntil(async () => (await questions(other)).length === 0, "A4b the other window drops the chat within one poll", 12_000);
 		assert(Date.now() - dropped < 11_000, "A4b within one poll");
-		// A question asked before this window has its own Clear chat back is asked in the old chat.
+		// A question asked before this window has its own New chat back is asked in the old chat.
 		await waitUntil(async () => (await questions(page)).length === 0, "A4b this window shows the new chat");
 		await ask(page, "Fresh QWORD-b1?");
 		await drawnAfterRead(other, "b1", nextChatRead(other, "A4b the other window reads the answer"));
@@ -466,7 +466,7 @@ try {
 		// A window that hasn't read the cleared chat yet: its reads are held back.
 		await ask(page, "Again QWORD-b2?");
 		await drawnAfterRead(other, "b2", nextChatRead(other, "A4b the other window reads the second answer"));
-		// Two reads out of order around Clear chat in another window: the older one, answered last, puts nothing back.
+		// Two reads out of order around New chat in another window: the older one, answered last, puts nothing back.
 		const beforeOther = keptChat();
 		let heldOld: (() => Promise<void>) | undefined;
 		await page.route("**/api/memory/ask/chat*", async (route) => {
@@ -476,7 +476,7 @@ try {
 		await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 		await waitUntil(() => heldOld !== undefined, "A4b an older read is held");
 		await newQuestion(other).click();
-		await waitUntil(async () => (await questions(other)).length === 0, "A4b Clear chat in the other window");
+		await waitUntil(async () => (await questions(other)).length === 0, "A4b New chat in the other window");
 		await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 		await waitUntil(async () => (await questions(page)).length === 0, "A4b the first window takes the new chat");
 		await heldOld!();
@@ -487,7 +487,7 @@ try {
 		await ask(page, "Once more QWORD-b5?");
 		await drawnAfterRead(other, "b5", nextChatRead(other, "A4b the other window reads the answer once more"));
 		await other.route("**/api/memory/ask/chat*", (route) => route.abort());
-		// A read sent before Clear chat and answered after it puts nothing back.
+		// A read sent before New chat and answered after it puts nothing back.
 		const oldChat = keptChat();
 		let heldRead: (() => Promise<void>) | undefined;
 		await page.route("**/api/memory/ask/chat*", async (route) => {
@@ -497,11 +497,11 @@ try {
 		await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 		await waitUntil(() => heldRead !== undefined, "A4b a read of the old chat is held");
 		await newQuestion(page).click();
-		await waitUntil(async () => (await questions(page)).length === 0, "A4b Clear chat empties the first window");
+		await waitUntil(async () => (await questions(page)).length === 0, "A4b New chat empties the first window");
 		await heldRead!();
 		// The check itself: the old chat's read is in the page, and nothing may draw it in this half second.
 		await page.waitForTimeout(500);
-		assert((await questions(page)).length === 0, "A4b a read answered after Clear chat puts nothing back");
+		assert((await questions(page)).length === 0, "A4b a read answered after New chat puts nothing back");
 		await page.unroute("**/api/memory/ask/chat*");
 		calls = memoryAsks.length;
 		await ask(other, "Stale QWORD-stale?", false);
@@ -515,8 +515,8 @@ try {
 		await waitUntil(() => heldRoute !== undefined, "A4b the request is held");
 		await ask(page, "Meanwhile QWORD-b3?");
 		await newQuestion(page).click();
-		await waitUntil(async () => (await questions(page)).length === 0, "A4b Clear chat in the first window");
-		// The window with its question out follows Clear chat within one poll, the question back in the box.
+		await waitUntil(async () => (await questions(page)).length === 0, "A4b New chat in the first window");
+		// The window with its question out follows New chat within one poll, the question back in the box.
 		await waitUntil(async () => (await box(other).inputValue()) === "Late QWORD-late?" && !(await askButton(other).isDisabled()), "A4b the late question is back in the box", 12_000);
 		const lateDone = other.waitForResponse((r) => r.url().endsWith("/api/memory/ask"));
 		await heldRoute!.continue();
@@ -556,7 +556,7 @@ try {
 		await answerDrawn(page, "Lost QWORD-lost?", () => cuts(page).first().getByRole("button", { name: "Ask again" }).click());
 		assert(await box(page).inputValue() === "Another draft", "A4b Ask again leaves another draft in the box");
 		await box(page).fill("");
-		ok("A4b a second window follows Clear chat, and its stale or late question saves nothing and comes back");
+		ok("A4b a second window follows New chat, and its stale or late question saves nothing and comes back");
 
 		// A4c long chats.
 		const longAnswer = (i: number) => `${"x".repeat(7_990)}-answer-${i}`;
@@ -599,7 +599,7 @@ try {
 		page.off("request", countAsks);
 		assert(await askButton(page).isDisabled(), "A7 Send is greyed while the chat can't be read");
 		await newQuestion(page).click();
-		await waitUntil(async () => (await lineWith(page, ASK_CHAT_UNREADABLE_LINE).count()) === 0 && fs.readFileSync(chatFile, "utf-8").startsWith("{") && keptChat().exchanges.length === 0, "A7 Clear chat starts over");
+		await waitUntil(async () => (await lineWith(page, ASK_CHAT_UNREADABLE_LINE).count()) === 0 && fs.readFileSync(chatFile, "utf-8").startsWith("{") && keptChat().exchanges.length === 0, "A7 New chat starts over");
 		await box(page).fill("Into a new chat");
 		assert(await askButton(page).isEnabled(), "A7 and Ask works again");
 		await box(page).fill("");
@@ -614,7 +614,7 @@ try {
 		// 200 questions to draw: twice the usual limit.
 		await waitUntil(async () => (await questions(page)).length === 200, "A7 the full chat shows", 2 * DRAWN_MS);
 		await page.locator(".home-view").evaluate((el) => el.scrollTo(0, 0));
-		// Clearing fails once: the line says so, in view from wherever Clear chat was pressed.
+		// Clearing fails once: the line says so, in view from wherever New chat was pressed.
 		await page.route("**/api/memory/ask/chat", (route) => (route.request().method() === "DELETE" ? route.fulfill({ status: 500, contentType: "application/json", body: "{}" }) : route.fallback()));
 		await newQuestion(page).click();
 		await lineWith(page, ASK_CLEAR_FAILED_LINE).waitFor({ timeout: 10_000 });
@@ -622,8 +622,8 @@ try {
 		assert((await questions(page)).length === 200, "A7 the chat stays when clearing fails");
 		await page.unroute("**/api/memory/ask/chat");
 		await newQuestion(page).click();
-		await waitUntil(async () => (await questions(page)).length === 0 && (await lineWith(page, ASK_CHAT_FULL_LINE).count()) === 0, "A7 Clear chat starts a full chat over");
-		ok("A7 a chat that can't be read says so in the chat Ask opens from Home, sending nothing, greys Ask, and Clear chat starts it over, as it does a full chat");
+		await waitUntil(async () => (await questions(page)).length === 0 && (await lineWith(page, ASK_CHAT_FULL_LINE).count()) === 0, "A7 New chat starts a full chat over");
+		ok("A7 a chat that can't be read says so in the chat Ask opens from Home, sending nothing, greys Ask, and New chat starts it over, as it does a full chat");
 
 		// A5 Home's open items failing.
 		await page.route("**/api/home", (route) => route.fulfill({ status: 500, contentType: "application/json", body: "{}" }));
@@ -776,7 +776,7 @@ try {
 		await waitUntil(async () => (await questions(page)).length === 0, "[setup] A9 the chat is cleared after the second cut");
 		ok("A9 the box takes 2,000 characters and says how many are left; a question stays in the box until it is answered, and the same words typed again once its answer began stay there, also when its stream is cut, and over the question a cut put back");
 
-		// A10 Clear chat pressed while a question is out and still in the box, its DELETE held, then the answer's first words
+		// A10 New chat pressed while a question is out and still in the box, its DELETE held, then the answer's first words
 		// empty the box. Then a cut puts the question back, the page's own doing, or she types the question again herself.
 		// What the box holds once the chat is cleared is returned.
 		const clearWhileOut = async (row: string, typed: string, then: "cut" | "she types it again"): Promise<string> => {
@@ -790,7 +790,7 @@ try {
 			let clearHeld: Route | null = null;
 			await page.route("**/api/memory/ask/chat", (route) => { if (route.request().method() === "DELETE" && !clearHeld) clearHeld = route; else void route.fallback(); });
 			await newQuestion(page).click();
-			await waitUntil(() => clearHeld !== null, `[setup] ${row} Clear chat is held on its way`);
+			await waitUntil(() => clearHeld !== null, `[setup] ${row} New chat is held on its way`);
 			// The held question is let go: its first words go out and the rest is held again.
 			release();
 			await waitUntil(() => held.length > 0, `[control] ${row} the model has sent the first words and holds the rest`, ANSWERED_MS);
@@ -809,14 +809,14 @@ try {
 			return left;
 		};
 		const putBack = await clearWhileOut("a10", "Out QWORD-a10o HOLD SPLIT?", "cut");
-		assert(putBack === "", `A10 once Clear chat has cleared the chat, the question the page put back is gone from the box, got ${JSON.stringify(putBack)}`);
+		assert(putBack === "", `A10 once New chat has cleared the chat, the question the page put back is gone from the box, got ${JSON.stringify(putBack)}`);
 		const retyped = "Out QWORD-a10r HOLD SPLIT?";
 		const hers = await clearWhileOut("a10r", retyped, "she types it again");
-		assert(hers === retyped, `A10 the same words she typed again after Clear chat was pressed stay in the box once it has cleared the chat, got ${JSON.stringify(hers)}`);
+		assert(hers === retyped, `A10 the same words she typed again after New chat was pressed stay in the box once it has cleared the chat, got ${JSON.stringify(hers)}`);
 		// Sent from a box that held a space after it, the question comes back without it: it goes all the same.
 		const spaced = await clearWhileOut("a10s", "Out QWORD-a10s HOLD SPLIT? ", "cut");
-		assert(spaced === "", `A10 a question typed with a space after it, put back by the page, is gone from the box once Clear chat has cleared the chat, got ${JSON.stringify(spaced)}`);
-		ok("A10 Clear chat pressed while a question is out and in the box empties the box, also after the answer's first words and a cut put the question back, with or without a space after it; the same words she types again after the press stay");
+		assert(spaced === "", `A10 a question typed with a space after it, put back by the page, is gone from the box once New chat has cleared the chat, got ${JSON.stringify(spaced)}`);
+		ok("A10 New chat pressed while a question is out and in the box empties the box, also after the answer's first words and a cut put the question back, with or without a space after it; the same words she types again after the press stay");
 
 		// B3 twelve rooms.
 		const extras = Array.from({ length: 9 }, (_, i) => { const id = create(`Extra ${i + 1}`); conversation(id, said(`Extra talk ${i + 1}.`)); return id; });

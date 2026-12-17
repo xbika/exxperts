@@ -1,18 +1,18 @@
-// Ask your rooms in the browser: a question sent while Clear chat is still on
+// Ask your rooms in the browser: a question sent while New chat is still on
 // its way waits for it, then goes to the new chat; nothing typed is lost.
 //
-// N1  Clear chat cleared on the server, its answer held back: a question sent meanwhile shows as sent, and stays
+// N1  New chat cleared on the server, its answer held back: a question sent meanwhile shows as sent, and stays
 //     in the box until it is answered, a read of the new chat meanwhile leaves it waiting, then it lands in the new
 //     chat, with the rooms it was sent with, and gets its answer
-// N2  Clear chat held before it reaches the server and pressed again once the question is sent: the same,
+// N2  New chat held before it reaches the server and pressed again once the question is sent: the same,
 //     and a draft typed meanwhile stays in the box
-// N3  Clear chat fails while a question waits: the question is back in the box, ahead of a draft typed
+// N3  New chat fails while a question waits: the question is back in the box, ahead of a draft typed
 //     meanwhile, with the failure line; the chat stays as it was and no model is called; sent again, it goes to that chat
-// N4  Clear chat that never comes back: within its limit the waiting question is back in the box with the
-//     failure line, and Clear chat pressed again clears the chat
-// N5  a room picked while Clear chat is on its way stays picked (one picked before it is pressed goes: ask-your-rooms-ui-smoke.ts A4)
+// N4  New chat that never comes back: within its limit the waiting question is back in the box with the
+//     failure line, and New chat pressed again clears the chat
+// N5  a room picked while New chat is on its way stays picked (one picked before it is pressed goes: ask-your-rooms-ui-smoke.ts A4)
 //
-// A question sent before Clear chat was pressed keeps going to its own chat: ask-your-rooms-ui-smoke.ts A4.
+// A question sent before New chat was pressed keeps going to its own chat: ask-your-rooms-ui-smoke.ts A4.
 //
 // Browser smoke: a real server, a synthetic provider, Chromium.
 import { spawn, type ChildProcessWithoutNullStreams } from "node:child_process";
@@ -125,7 +125,7 @@ try {
 	try {
 		const ctx = await browser.newContext({ viewport: { width: 1280, height: 900 } });
 		const page = await ctx.newPage();
-		// Clear chat's request goes the way each step sets, through one route set before the page opens and kept to
+		// New chat's request goes the way each step sets, through one route set before the page opens and kept to
 		// the end: a request the page sends while a route is being removed can be lost on its way (Playwright pauses
 		// every request while any route is set), and the question a step waits on is sent at just that moment.
 		let newChatWay: ((route: Route) => Promise<void>) | null = null;
@@ -134,7 +134,7 @@ try {
 		await page.locator(".product-nav").getByRole("button", { name: "Home", exact: true }).click();
 
 		const box = page.locator(".memory-ask-box textarea");
-		const clearChat = page.getByRole("button", { name: "Clear chat", exact: true });
+		const clearChat = page.getByRole("button", { name: "New chat", exact: true });
 		const questions = () => page.locator(".memory-chat-turn .bubble.user").allInnerTexts();
 		const answered = (word: string) => page.locator(".memory-chat-turn .bubble:not(.user)").filter({ hasText: `AWORD-${word} from memory.` });
 		const picks = page.getByRole("button", { name: /^Rooms to ask: / });
@@ -149,7 +149,7 @@ try {
 		const expect = async (holds: () => Promise<boolean>, label: string) => {
 			try { await waitUntil(holds, label, 15_000); } catch { throw new Error(`timed out waiting until ${label}; seen: ${await seen()}`); }
 		};
-		// Clear chat's request, held: before it reaches the server, or answered by it and held on its way back.
+		// New chat's request, held: before it reaches the server, or answered by it and held on its way back.
 		const holdNewChat = async (at: "before-server" | "on-the-way-back") => {
 			const letGo: Array<() => Promise<void>> = [];
 			newChatWay = async (route) => {
@@ -158,7 +158,7 @@ try {
 				letGo.push(() => route.fulfill({ response }));
 			};
 			return async () => {
-				await waitUntil(() => letGo.length > 0, "Clear chat's request is held");
+				await waitUntil(() => letGo.length > 0, "New chat's request is held");
 				return async () => { newChatWay = null; for (const go of letGo.splice(0)) await go(); };
 			};
 		};
@@ -178,7 +178,7 @@ try {
 		// The kept model is read before the rows begin, so each question below carries the model the person sees.
 		await page.getByRole("button", { name: "Model: Claude Fake", exact: true }).waitFor({ timeout: 15_000 });
 
-		// N1 Clear chat cleared on the server, its answer held back.
+		// N1 New chat cleared on the server, its answer held back.
 		const before1 = await startChat("n1a");
 		await pick("Pricing Notes");
 		const held1 = await holdNewChat("on-the-way-back");
@@ -186,34 +186,34 @@ try {
 		const release1 = await held1();
 		await waitUntil(() => keptChat().chatId !== before1.chatId, "N1 the server has cleared the chat");
 		const asks1 = memoryAsks;
-		await send("Right after Clear chat QWORD-n1b?");
-		await expect(() => shownAsSent("Right after Clear chat QWORD-n1b?"), "N1 the question shows as sent while Clear chat is on its way");
-		assert(await box.inputValue() === "Right after Clear chat QWORD-n1b?", `N1 the question stays in the box while it waits; seen: ${await seen()}`);
-		// The page reads the chat when the window is shown again: that read finds the new chat before Clear chat's answer does.
+		await send("Right after New chat QWORD-n1b?");
+		await expect(() => shownAsSent("Right after New chat QWORD-n1b?"), "N1 the question shows as sent while New chat is on its way");
+		assert(await box.inputValue() === "Right after New chat QWORD-n1b?", `N1 the question stays in the box while it waits; seen: ${await seen()}`);
+		// The page reads the chat when the window is shown again: that read finds the new chat before New chat's answer does.
 		const read = page.waitForResponse((r) => r.url().includes("/api/memory/ask/chat?") && r.request().method() === "GET");
 		await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange")));
 		await (await read).finished();
 		// The page has read the body and dealt with it: two frames after the body is in.
 		await page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
-		assert(await shownAsSent("Right after Clear chat QWORD-n1b?") && await box.inputValue() === "Right after Clear chat QWORD-n1b?", `N1 a read of the new chat leaves the question waiting; seen: ${await seen()}`);
+		assert(await shownAsSent("Right after New chat QWORD-n1b?") && await box.inputValue() === "Right after New chat QWORD-n1b?", `N1 a read of the new chat leaves the question waiting; seen: ${await seen()}`);
 		await release1();
 		await expect(async () => (await answered("n1b").count()) === 1, "N1 the question gets its answer in the new chat");
 		await expect(async () => await box.inputValue() === "", "N1 once answered, the box is empty");
-		assert(JSON.stringify(await questions()) === JSON.stringify(["Right after Clear chat QWORD-n1b?"]), `N1 the new chat shows that question alone; seen: ${await seen()}`);
+		assert(JSON.stringify(await questions()) === JSON.stringify(["Right after New chat QWORD-n1b?"]), `N1 the new chat shows that question alone; seen: ${await seen()}`);
 		const after1 = keptChat();
-		assert(after1.chatId !== before1.chatId && after1.exchanges.length === 1 && after1.exchanges[0].question === "Right after Clear chat QWORD-n1b?" && after1.exchanges[0].state === "answered", `N1 the new chat keeps the question and its answer; seen: ${await seen()}`);
+		assert(after1.chatId !== before1.chatId && after1.exchanges.length === 1 && after1.exchanges[0].question === "Right after New chat QWORD-n1b?" && after1.exchanges[0].state === "answered", `N1 the new chat keeps the question and its answer; seen: ${await seen()}`);
 		assert(JSON.stringify(after1.rooms) === JSON.stringify([pricing]) && await picks.innerText() === "Pricing Notes", `N1 it asked the rooms picked when it was sent, and they show; seen: ${await seen()}`);
 		assert(memoryAsks === asks1 + 1, `N1 one model call, got ${memoryAsks - asks1}`);
-		ok("N1 a question sent while Clear chat's answer is on its way lands in the new chat and gets its answer");
+		ok("N1 a question sent while New chat's answer is on its way lands in the new chat and gets its answer");
 
-		// N2 Clear chat held before it reaches the server; a draft typed meanwhile.
+		// N2 New chat held before it reaches the server; a draft typed meanwhile.
 		const before2 = await startChat("n2a");
 		const held2 = await holdNewChat("before-server");
 		await clearChat.click();
 		const release2 = await held2();
 		const asks2 = memoryAsks;
 		await send("Straight after QWORD-n2b?");
-		await expect(() => shownAsSent("Straight after QWORD-n2b?"), "N2 the question shows as sent while Clear chat is on its way");
+		await expect(() => shownAsSent("Straight after QWORD-n2b?"), "N2 the question shows as sent while New chat is on its way");
 		await clearChat.click();
 		await box.fill("A thought for later");
 		await release2();
@@ -222,11 +222,11 @@ try {
 		const after2 = keptChat();
 		assert(after2.chatId !== before2.chatId && after2.exchanges.length === 1 && after2.exchanges[0].state === "answered", `N2 the new chat keeps the question and its answer; seen: ${await seen()}`);
 		assert(memoryAsks === asks2 + 1, `N2 one model call, got ${memoryAsks - asks2}`);
-		assert(await box.inputValue() === "A thought for later", `N2 the draft typed while Clear chat was on its way stays; seen: ${await seen()}`);
+		assert(await box.inputValue() === "A thought for later", `N2 the draft typed while New chat was on its way stays; seen: ${await seen()}`);
 		await box.fill("");
-		ok("N2 a question sent before Clear chat reaches the server lands in the new chat, pressed again or not, and a draft typed meanwhile stays");
+		ok("N2 a question sent before New chat reaches the server lands in the new chat, pressed again or not, and a draft typed meanwhile stays");
 
-		// N3 Clear chat fails while a question waits.
+		// N3 New chat fails while a question waits.
 		const before3 = keptChat();
 		let failNewChat: (() => void) | undefined;
 		const failing = new Promise<void>((resolve) => { failNewChat = resolve; });
@@ -234,7 +234,7 @@ try {
 		await clearChat.click();
 		const asks3 = memoryAsks;
 		await send("Lost or not QWORD-n3?");
-		await expect(() => shownAsSent("Lost or not QWORD-n3?"), "N3 the question shows as sent while Clear chat is on its way");
+		await expect(() => shownAsSent("Lost or not QWORD-n3?"), "N3 the question shows as sent while New chat is on its way");
 		await box.fill("and this");
 		failNewChat!();
 		await expect(async () => await box.inputValue() === "Lost or not QWORD-n3? and this", "N3 the question is back in the box, ahead of the draft typed meanwhile");
@@ -245,22 +245,22 @@ try {
 		await send("Lost or not QWORD-n3?");
 		await expect(async () => (await answered("n3").count()) === 1, "N3 sent again, the question is answered in the chat on screen");
 		assert(keptChat().chatId === before3.chatId && JSON.stringify(await questions()) === JSON.stringify(["Straight after QWORD-n2b?", "Lost or not QWORD-n3?"]), `N3 in that chat; seen: ${await seen()}`);
-		ok("N3 Clear chat failing while a question waits puts the question back in the box, ahead of a draft, with its line, and the chat stays");
+		ok("N3 New chat failing while a question waits puts the question back in the box, ahead of a draft, with its line, and the chat stays");
 
-		// N4 Clear chat that never comes back.
+		// N4 New chat that never comes back.
 		newChatWay = () => new Promise<void>(() => {});
 		await clearChat.click();
 		const asks4 = memoryAsks;
 		await send("Stuck or not QWORD-n4?");
-		await expect(() => shownAsSent("Stuck or not QWORD-n4?"), "N4 the question shows as sent while Clear chat is on its way");
-		await waitUntil(async () => await box.inputValue() === "Stuck or not QWORD-n4?" && await page.getByText(ASK_CLEAR_FAILED_LINE).count() === 1, "N4 the question is back in the box with the failure line, within Clear chat's limit", 25_000);
+		await expect(() => shownAsSent("Stuck or not QWORD-n4?"), "N4 the question shows as sent while New chat is on its way");
+		await waitUntil(async () => await box.inputValue() === "Stuck or not QWORD-n4?" && await page.getByText(ASK_CLEAR_FAILED_LINE).count() === 1, "N4 the question is back in the box with the failure line, within New chat's limit", 25_000);
 		assert(memoryAsks === asks4 && (await questions()).length === 2, `N4 no model is called and the chat stays; seen: ${await seen()}`);
 		newChatWay = null;
 		await clearChat.click();
-		await expect(async () => (await questions()).length === 0 && await page.getByText(ASK_CLEAR_FAILED_LINE).count() === 0, "N4 Clear chat pressed again clears the chat");
-		ok("N4 Clear chat that never comes back lets the waiting question back into the box, and pressed again it clears");
+		await expect(async () => (await questions()).length === 0 && await page.getByText(ASK_CLEAR_FAILED_LINE).count() === 0, "N4 New chat pressed again clears the chat");
+		ok("N4 New chat that never comes back lets the waiting question back into the box, and pressed again it clears");
 
-		// N5 a room picked while Clear chat is on its way.
+		// N5 a room picked while New chat is on its way.
 		await send("Picks QWORD-n5?");
 		await answered("n5").waitFor({ timeout: 20_000 });
 		const held5 = await holdNewChat("on-the-way-back");
@@ -268,9 +268,9 @@ try {
 		const release5 = await held5();
 		await pick("Client Brief");
 		await release5();
-		await expect(async () => (await questions()).length === 0, "N5 Clear chat clears the chat");
+		await expect(async () => (await questions()).length === 0, "N5 New chat clears the chat");
 		assert(await picks.innerText() === "Client Brief", `N5 the room picked meanwhile stays picked; seen: ${await seen()}`);
-		ok("N5 a room picked while Clear chat is on its way stays picked");
+		ok("N5 a room picked while New chat is on its way stays picked");
 	} finally {
 		await closeBrowser(browser);
 	}

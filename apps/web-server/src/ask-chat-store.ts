@@ -1,11 +1,12 @@
 import crypto from "node:crypto";
 import fs from "node:fs";
 import path from "node:path";
-import type { AskChat, AskExchange, AskRooms, ExchangeBase } from "./ask-chat.js";
+import type { AskChat, AskChatSummary, AskExchange, AskRooms, ExchangeBase } from "./ask-chat.js";
 
 /**
- * A person's Ask your rooms chat, kept until they press New chat: one file,
- * chat.json, in a folder this store owns alone. On the desktop that folder is
+ * A person's Ask your rooms chat: one file, chat.json, in a folder this store
+ * owns alone; New chat puts it aside in history/ until it is opened again or
+ * deleted. On the desktop that folder is
  * ask-your-rooms/ in the app's state folder; on a shared server it is the one
  * the askChatFolder slot names, and without the slot nothing is kept
  * (memory-routes.ts decides which).
@@ -14,7 +15,7 @@ import type { AskChat, AskExchange, AskRooms, ExchangeBase } from "./ask-chat.js
  * temporary copy in the same folder, renamed over it, all in one synchronous
  * step, so two requests never interleave and a write cut halfway leaves the
  * old file whole. A stray copy can only be left in this folder, and New chat
- * removes every file in it before it writes the empty chat.
+ * removes every file in it but the history before it writes the empty chat.
  *
  * A question is `asking` only while this server is answering it: after a
  * restart, or once the model's time is long past, it reads as cut.
@@ -79,7 +80,10 @@ function readExchange(raw: unknown, now: number): AskExchange | undefined {
 
 /** The chat as kept. Never throws: no file is the empty first chat; anything else this build can't read is `unreadable`. */
 export function readAskChat(folder: string, now = Date.now()): StoredAskChat {
-	const file = askChatPath(folder);
+	return readChatAt(askChatPath(folder), now);
+}
+
+function readChatAt(file: string, now: number): StoredAskChat {
 	let raw: string;
 	try {
 		// Only a regular file is read: a pipe or a device would block the server.
@@ -131,8 +135,11 @@ function somethingSitsAt(file: string): boolean {
 
 /** Through a temporary copy in the store's own folder, renamed over the file; a failed copy is removed when it can be. */
 function writeAskChat(folder: string, chat: AskChat): void {
-	fs.mkdirSync(folder, { recursive: true, mode: 0o700 });
-	const file = askChatPath(folder);
+	writeChatAt(folder, askChatPath(folder), chat);
+}
+
+function writeChatAt(dir: string, file: string, chat: AskChat): void {
+	fs.mkdirSync(dir, { recursive: true, mode: 0o700 });
 	const tmp = `${file}.tmp-${process.pid}-${crypto.randomUUID()}`;
 	try {
 		fs.writeFileSync(tmp, `${JSON.stringify({ schemaVersion: 1, ...chat })}\n`, { mode: 0o600 });
@@ -183,14 +190,22 @@ export function endAskExchange(folder: string, chatId: string, exchangeId: strin
 }
 
 /**
- * New chat: every file in the store's folder is removed (the kept chat stays
- * until its replacement is renamed over it), then the empty chat is written
- * under a new id. A throw means it was not cleared; the old chat may still be
- * there, and the page must keep showing it.
+ * New chat: the kept chat, when it holds a question, is moved to the history
+ * first; then every other file in the store's folder (but the history) is
+ * removed (the kept chat stays until its replacement is renamed over it), and
+ * the empty chat is written under a new id. A throw means it was not cleared;
+ * the old chat may still be there, and the page must keep showing it.
  */
 export function clearAskChat(folder: string): AskChat {
 	const before = readAskChat(folder);
+	if (before.state === "kept" && !before.partial) archiveChat(folder, before.chat);
+	return emptyKeptChat(folder, before.state === "kept" ? before.chat.version + 1 : 1);
+}
+
+/** The empty chat under a new id, written over the kept one, with every other file but the history gone first. */
+function emptyKeptChat(folder: string, version: number): AskChat {
 	const file = askChatPath(folder);
+	const history = historyFolder(folder);
 	let names: string[] = [];
 	try {
 		names = fs.readdirSync(folder);
@@ -199,12 +214,82 @@ export function clearAskChat(folder: string): AskChat {
 	}
 	for (const name of names) {
 		const entry = path.join(folder, name);
-		if (entry !== file) fs.rmSync(entry, { recursive: true, force: true });
+		if (entry !== file && entry !== history) fs.rmSync(entry, { recursive: true, force: true });
 	}
 	// A folder at the file's own path can't be renamed over: it goes too.
 	if (fs.existsSync(file) && !fs.lstatSync(file).isFile()) fs.rmSync(file, { recursive: true, force: true });
-	const version = before.state === "kept" ? before.chat.version + 1 : 1;
 	const chat = emptyChat(crypto.randomUUID(), version);
 	writeAskChat(folder, chat);
 	return chat;
+}
+
+// Earlier chats: each one New chat put aside, in history/<chatId>.json, until
+// it is opened again (it is the kept chat then) or deleted.
+export const ASK_HISTORY_FOLDER = "history";
+/** How much of a chat's first question names it in the list. */
+const TITLE_CHARS = 80;
+
+const historyFolder = (folder: string) => path.join(folder, ASK_HISTORY_FOLDER);
+/** Only an id this store gives (a UUID, or the first chat's) names a file: never a path. */
+const historyFile = (folder: string, chatId: string) => (/^[A-Za-z0-9-]{1,64}$/.test(chatId) ? path.join(historyFolder(folder), `${chatId}.json`) : null);
+
+/** A chat that holds a question goes to the history; an empty one is dropped. */
+function archiveChat(folder: string, chat: AskChat): void {
+	const file = historyFile(folder, chat.chatId);
+	if (chat.exchanges.length === 0 || !file) return;
+	writeChatAt(historyFolder(folder), file, chat);
+}
+
+function summaryOf(chat: AskChat): AskChatSummary {
+	const first = chat.exchanges[0]!.question.replace(/\s+/g, " ").trim();
+	return { chatId: chat.chatId, title: first.length > TITLE_CHARS ? `${first.slice(0, TITLE_CHARS - 1)}…` : first, at: chat.exchanges.at(-1)!.askedAt };
+}
+
+/** The kept chat (when it holds a question) and the ones put aside, newest first. One that can't be read is left out. */
+export function listAskChats(folder: string, now = Date.now()): AskChatSummary[] {
+	const chats: AskChatSummary[] = [];
+	const kept = readAskChat(folder, now);
+	if (kept.state === "kept" && kept.chat.exchanges.length > 0) chats.push(summaryOf(kept.chat));
+	let names: string[] = [];
+	try {
+		names = fs.readdirSync(historyFolder(folder));
+	} catch { /* no history yet */ }
+	for (const name of names) {
+		if (!name.endsWith(".json")) continue;
+		const stored = readChatAt(path.join(historyFolder(folder), name), now);
+		if (stored.state === "kept" && stored.chat.exchanges.length > 0 && !chats.some((c) => c.chatId === stored.chat.chatId)) chats.push(summaryOf(stored.chat));
+	}
+	return chats.sort((a, b) => b.at - a.at);
+}
+
+/**
+ * An earlier chat becomes the kept one again: the kept chat goes to the history
+ * first, then the earlier one is written as the kept chat and its history file
+ * removed. Null when there is no such chat to open.
+ */
+export function openAskChat(folder: string, chatId: string, now = Date.now()): AskChat | null {
+	const kept = readAskChat(folder, now);
+	if (kept.state === "kept" && kept.chat.chatId === chatId) return kept.chat;
+	const file = historyFile(folder, chatId);
+	const stored = file ? readChatAt(file, now) : null;
+	if (!file || !stored || stored.state !== "kept" || stored.chat.chatId !== chatId) return null;
+	if (kept.state === "kept" && !kept.partial) archiveChat(folder, kept.chat);
+	// A version past the kept one's, so a page holding either reads it as new.
+	const chat: AskChat = { ...stored.chat, version: Math.max(stored.chat.version, kept.state === "kept" ? kept.chat.version : 0) + 1 };
+	writeAskChat(folder, chat);
+	fs.rmSync(file, { force: true });
+	return chat;
+}
+
+/**
+ * A chat deleted, its words in no file: one put aside, its file removed; the
+ * kept one, replaced by an empty chat, as New chat did before there was a
+ * history. Answers the kept chat after it.
+ */
+export function deleteAskChat(folder: string, chatId: string, now = Date.now()): AskChat {
+	const kept = readAskChat(folder, now);
+	const file = historyFile(folder, chatId);
+	if (file) fs.rmSync(file, { force: true });
+	if (kept.state === "kept" && kept.chat.chatId !== chatId) return kept.chat;
+	return emptyKeptChat(folder, kept.state === "kept" ? kept.chat.version + 1 : 1);
 }

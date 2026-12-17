@@ -797,15 +797,15 @@ export function protectedOpenItemsSentence(count: number): string {
 // --- Ask your rooms: the kept chat ----------------------------------------
 
 /** A question refused because the chat holds as many as it can. */
-export const ASK_CHAT_FULL_LINE = "This chat is full. Choose Clear chat to ask more.";
-/** The kept chat is there but can't be read; Clear chat replaces it. */
-export const ASK_CHAT_UNREADABLE_LINE = "Your earlier questions couldn't be loaded. Choose Clear chat to start over.";
-/** Clear chat failed, and the chat is still kept as it was. */
+export const ASK_CHAT_FULL_LINE = "This chat is full. Choose New chat to ask more.";
+/** The kept chat is there but can't be read; New chat replaces it. */
+export const ASK_CHAT_UNREADABLE_LINE = "Your earlier questions couldn't be loaded. Choose New chat to start over.";
+/** New chat failed, and the chat is still kept as it was. */
 export const ASK_CLEAR_FAILED_LINE = "This chat couldn't be cleared. Try again.";
 /** The box while the person's picked rooms have all gone. */
 export const ASK_PICK_A_ROOM = "Pick a room to ask.";
-/** After "Delete <room> forever?": what goes, and what Ask your rooms keeps until Clear chat. */
-export const DELETE_FOREVER_WHAT_GOES = "The room and everything in it are removed from this machine. Answers in Ask your rooms that used its notes can stay until you choose Clear chat.";
+/** After "Delete <room> forever?": what goes, and what Ask your rooms keeps until its chats are deleted. */
+export const DELETE_FOREVER_WHAT_GOES = "The room and everything in it are removed from this machine. Answers in Ask your rooms that used its notes can stay until you delete those chats.";
 /** Under the box, once a question nears the most it can hold. */
 export const askCharsLeftLine = (left: number): string => `${left} character${left === 1 ? "" : "s"} left`;
 

@@ -26,6 +26,9 @@ export type AskExchange =
 
 export type AskChat = { chatId: string; version: number; rooms: AskRooms; exchanges: AskExchange[] };
 
+/** One chat in the list of chats: the kept one or one New chat put aside, named by its first question. */
+export type AskChatSummary = { chatId: string; title: string; at: number };
+
 export const ASK_HISTORY_MESSAGES = 6;
 export const ASK_HISTORY_MESSAGE_CHARS = 1500;
 /** The most a question can hold: the box takes no more, and the server keeps no more. */

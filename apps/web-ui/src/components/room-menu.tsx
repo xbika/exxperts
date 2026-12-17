@@ -6,8 +6,11 @@ import { useEscapeKey } from "./use-escape-key";
 
 export interface RoomMenuItem { label: string; title?: string; danger?: boolean; disabled?: boolean; /** Stands under a line, apart from the others. */ apart?: boolean; onPick: () => void }
 
-export function RoomMenu({ items, label = ROOM_MENU_LABEL }: { items: RoomMenuItem[]; label?: string }) {
+/** `fixed`: the menu floats over the page at its button, so a scrolling list it sits in (the sidebar's) never cuts it off.
+ *  `tabIndex`: -1 keeps the button out of the Tab order, as a sidebar row's buttons are. */
+export function RoomMenu({ items, label = ROOM_MENU_LABEL, fixed = false, tabIndex }: { items: RoomMenuItem[]; label?: string; fixed?: boolean; tabIndex?: number }) {
 	const [open, setOpen] = useState(false);
+	const [at, setAt] = useState<{ top: number; left: number } | null>(null);
 	const holderRef = useRef<HTMLSpanElement | null>(null);
 	const buttonRef = useRef<HTMLButtonElement | null>(null);
 	const firstItemRef = useRef<HTMLButtonElement | null>(null);
@@ -29,11 +32,15 @@ export function RoomMenu({ items, label = ROOM_MENU_LABEL }: { items: RoomMenuIt
 	if (items.length === 0) return null;
 	return (
 		<span className="room-menu-holder" ref={holderRef}>
-			<button ref={buttonRef} type="button" className="rs-btn rs-btn-icon rs-btn-sm room-menu-button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen((now) => !now)}>
+			<button ref={buttonRef} type="button" className="rs-btn rs-btn-icon rs-btn-sm room-menu-button" aria-label={label} title={label} aria-haspopup="menu" aria-expanded={open} tabIndex={tabIndex} onClick={() => {
+				const box = buttonRef.current?.getBoundingClientRect();
+				if (fixed && box) setAt({ top: box.bottom + 4, left: box.left });
+				setOpen((now) => !now);
+			}}>
 				<MoreIcon size={18} />
 			</button>
 			{open && (
-				<div className="room-menu" role="menu" aria-label={label}>
+				<div className={`room-menu${fixed ? " is-fixed" : ""}`} role="menu" aria-label={label} style={fixed && at ? { top: at.top, left: at.left } : undefined}>
 					{items.map((item, index) => (
 						<button
 							key={item.label}

@@ -60,7 +60,7 @@
 //     Home's read is held and after one fails, none of the old room's open items shows under the new room
 //     [control: they showed before, and another room's items still show from Home's last read]
 // P34 Delete forever asks with what goes and what stays: the room and everything in it, while answers in Ask your rooms
-//     can stay until Clear chat
+//     can stay until those chats are deleted
 // P33 ticks on an item made while a save whose answer is held is on its way, the room then deleted forever and made
 //     again at its address with an item of the same id: once the answer comes, no tick is sent, and the new item stays open
 //     [control: the first tick's save reached the old room and its answer was held]
@@ -75,7 +75,7 @@
 // P38 Delete forever's answer held until a new room made here has taken the deleted room's name and address, and words
 //     were left unsent in it: once the answer comes, the new room opens with those words in its box
 //     [control: they were there when it opened again before the answer came]
-// P39 the mac app: an Ask your rooms chat scrolled to its end keeps "← Home" and "Clear chat" where a click presses
+// P39 the mac app: an Ask your rooms chat scrolled to its end keeps "← Home" and "New chat" where a click presses
 //     them, not where it drags the window [control: the chat has scrolled under its head]
 // P40 on All rooms a room used here says when under its name ("Used just now"), and a room never used says nothing;
 //     a door's room name is in Sen, the app's text face
@@ -1469,7 +1469,7 @@ try {
 		await waitUntil(async () => (await turns.first().evaluate((turn) => turn.getBoundingClientRect().top)) < (await page.locator(".memory-chat-head").evaluate((head) => head.getBoundingClientRect().top)), "[control] P39: the chat has scrolled under its head");
 		const [headTop, stripBottom] = await page.evaluate(() => [document.querySelector(".memory-chat-head")!.getBoundingClientRect().top, document.querySelector(".desktop-drag-strip")!.getBoundingClientRect().bottom]);
 		assert(stripBottom > 0 && headTop >= stripBottom, `P39: the chat's head stays below the window's drag strip, head at ${headTop}, strip ending at ${stripBottom}`);
-		for (const name of ["← Home", "Clear chat"]) {
+		for (const name of ["← Home", "New chat"]) {
 			const drags = await page.locator(".memory-chat-head").getByRole("button", { name, exact: true }).evaluate((button) => {
 				const box = button.getBoundingClientRect();
 				const x = box.left + box.width / 2, y = box.top + box.height / 2;

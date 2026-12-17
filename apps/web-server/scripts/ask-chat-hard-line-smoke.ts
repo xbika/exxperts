@@ -1,14 +1,16 @@
 // Hard line: where a person's Ask your rooms chat is kept. Their questions,
 // and the answers made from their rooms' memory, are kept only in their own
 // chat file (ask-your-rooms/chat.json in the app's state folder), never in a
-// room's folder, the logs or the browser's storage; New chat leaves them in no
+// room's folder, the logs or the browser's storage; New chat puts the chat
+// aside in the store's history, and deleting it there leaves the words in no
 // file at all; and where nothing may be kept (a remote device, a shared
 // server without the askChatFolder slot), nothing is written.
 //
-// H1  the words are in the chat file only, and after New chat in no file
+// H1  the words are in the chat file only, after New chat in its history file
+//     only, and once that chat is deleted in no file
 // H2  a write cut halfway leaves the old file readable, and New chat then
-//     leaves no copy holding the old words; a removal that fails keeps the
-//     chat on screen with its line
+//     leaves no stray copy holding the old words; a removal that fails keeps
+//     the chat on screen with its line
 // H3  a chat file that can't be read is never overwritten by a question
 // H4  past 200 questions a question is refused before any model call
 // H5  a remote device reaches neither chat route and its question keeps
@@ -122,6 +124,14 @@ const askApi = async (base: string, question: string, chatId?: string) => {
 };
 const getChat = async (base: string) => (await (await authedFetch(`${base}/api/memory/ask/chat`)).json()) as { kept: boolean; unreadable?: boolean; chat?: Chat };
 const deleteChat = async (base: string) => (await (await authedFetch(`${base}/api/memory/ask/chat`, { method: "DELETE" })).json()) as { kept: boolean; chat?: Chat };
+/** Every chat in the list deleted, the kept one included, each through the route the sidebar's Delete uses. */
+const deleteAllChats = async (base: string) => {
+	const { chats } = (await (await authedFetch(`${base}/api/memory/ask/chats`)).json()) as { chats: Array<{ chatId: string }> };
+	for (const { chatId } of chats) await authedFetch(`${base}/api/memory/ask/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" });
+	return chats.length;
+};
+/** What the store's folder holds, an empty history left out. */
+const storeHolds = () => JSON.stringify(fs.readdirSync(askFolder).filter((name) => !(name === "history" && fs.readdirSync(path.join(askFolder, name)).length === 0)));
 
 let passed = 0;
 const failures: string[] = [];
@@ -178,7 +188,7 @@ try {
 			// The answer shows while it is written; it is kept once it is whole.
 			await waitUntil(() => filesHolding(askFolder, answer).includes("chat.json"), `${answer} is kept`);
 		};
-		const newChatButton = page.getByRole("button", { name: "Clear chat" });
+		const newChatButton = page.getByRole("button", { name: "New chat", exact: true });
 
 		await row("H1 the words are in the person's chat file only: not a room's folder, the logs or browser storage; after New chat in no file", async () => {
 			await askInPage("What is QWORD-alpha1?", "AWORD-alpha1");
@@ -197,8 +207,13 @@ try {
 			assert(!stored.includes("QWORD-alpha1") && !stored.includes("AWORD-alpha1"), `H1 browser storage holds none of the words: ${stored}`);
 			await newChatButton.click();
 			await waitUntil(async () => (await questions.count()) === 0, "H1 the chat empties on screen");
-			for (const word of ["QWORD-alpha1", "AWORD-alpha1"]) assert(filesHolding(home, word).length === 0, `H1 after New chat ${word} is in no file: ${JSON.stringify(filesHolding(home, word))}`);
-			assert(JSON.stringify(fs.readdirSync(askFolder)) === JSON.stringify(["chat.json"]), `H1 the store's folder holds only the chat: ${fs.readdirSync(askFolder)}`);
+			for (const word of ["QWORD-alpha1", "AWORD-alpha1"]) {
+				const holding = filesHolding(home, word);
+				assert(holding.length === 1 && path.dirname(holding[0]!) === path.join(path.dirname(CHAT_FILE), "history"), `H1 after New chat ${word} is in the history file only: ${JSON.stringify(holding)}`);
+			}
+			assert(await deleteAllChats(server!.base) === 1, "H1 the list holds the chat put aside");
+			for (const word of ["QWORD-alpha1", "AWORD-alpha1"]) assert(filesHolding(home, word).length === 0, `H1 once deleted ${word} is in no file: ${JSON.stringify(filesHolding(home, word))}`);
+			assert(storeHolds() === JSON.stringify(["chat.json"]), `H1 the store's folder holds only the chat: ${fs.readdirSync(askFolder)}`);
 		});
 
 		await row("H2 a removal that fails keeps the chat on screen with its line, and the file keeps it too; once it can, New chat clears", async () => {
@@ -217,7 +232,9 @@ try {
 			}
 			await newChatButton.click();
 			await waitUntil(async () => (await questions.count()) === 0, "H2 New chat clears once it can");
-			assert(filesHolding(askFolder, "QWORD-keep2").length === 0 && JSON.stringify(fs.readdirSync(askFolder)) === JSON.stringify(["chat.json"]), `H2 no copy left: ${fs.readdirSync(askFolder)}`);
+			assert(!fs.existsSync(path.join(askFolder, "stray.json")), `H2 no stray copy left: ${fs.readdirSync(askFolder)}`);
+			await deleteAllChats(server!.base);
+			assert(filesHolding(askFolder, "QWORD-keep2").length === 0 && storeHolds() === JSON.stringify(["chat.json"]), `H2 no copy left once deleted: ${fs.readdirSync(askFolder)}`);
 		});
 	} finally {
 		await browser.close();
@@ -236,14 +253,16 @@ try {
 		await killSmokeServer(server.process);
 		server = undefined;
 		fs.rmSync(arm, { force: true });
-		const strays = fs.readdirSync(askFolder).filter((name) => name !== "chat.json");
+		const strays = fs.readdirSync(askFolder).filter((name) => name !== "chat.json" && name !== "history");
 		assert(strays.length === 1 && filesHolding(askFolder, "QWORD-old2").includes(strays[0]!), `H2 the cut left a copy holding the old words: ${fs.readdirSync(askFolder)}`);
 		server = await startServer();
 		const after = await getChat(server.base);
 		assert(after.chat?.exchanges.some((e) => e.question.includes("QWORD-old2") && e.state === "answered"), `H2 the old file reads whole after the restart: ${JSON.stringify(after)}`);
 		const cleared = await deleteChat(server.base);
 		assert(cleared.chat?.exchanges.length === 0, "H2 New chat answers an empty chat");
-		assert(JSON.stringify(fs.readdirSync(askFolder)) === JSON.stringify(["chat.json"]) && filesHolding(home, "QWORD-old2").length === 0 && filesHolding(home, "QWORD-new2").length === 0, `H2 no file holds the old words: ${fs.readdirSync(askFolder)}`);
+		assert(fs.readdirSync(askFolder).every((name) => name === "chat.json" || name === "history"), `H2 New chat leaves no stray copy: ${fs.readdirSync(askFolder)}`);
+		await deleteAllChats(server.base);
+		assert(storeHolds() === JSON.stringify(["chat.json"]) && filesHolding(home, "QWORD-old2").length === 0 && filesHolding(home, "QWORD-new2").length === 0, `H2 no file holds the old words: ${fs.readdirSync(askFolder)}`);
 	});
 
 	await row("H3 a chat file that can't be read is never overwritten by a question; New chat replaces it", async () => {

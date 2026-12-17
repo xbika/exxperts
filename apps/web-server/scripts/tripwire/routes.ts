@@ -43,6 +43,7 @@ export const NOT_ON_MAIN = [
 export const SWEPT_ROUTES: readonly string[] = [
 	"DELETE /api/auth/api-key/:provider",
 	"DELETE /api/memory/ask/chat",
+	"DELETE /api/memory/ask/chats/:chatId",
 	"DELETE /api/persistent-agent-ai-profiles/custom/:profileId",
 	"DELETE /api/persistent-agent-ai-profiles/gateways/:gatewayId",
 	"DELETE /api/persistent-agent-ai-profiles/openai-compatible",
@@ -59,6 +60,7 @@ export const SWEPT_ROUTES: readonly string[] = [
 	"GET /api/auth/status",
 	"GET /api/home",
 	"GET /api/memory/ask/chat",
+	"GET /api/memory/ask/chats",
 	"GET /api/memory/ask/model",
 	"GET /api/memory/digest",
 	"GET /api/memory/overview",
@@ -133,6 +135,7 @@ export const SWEPT_ROUTES: readonly string[] = [
 	"POST /api/auth/login/cancel",
 	"POST /api/auth/logout",
 	"POST /api/memory/ask",
+	"POST /api/memory/ask/chats/:chatId/open",
 	"POST /api/persistent-agents/:id/absorb/approve",
 	"POST /api/persistent-agents/:id/absorb/assess",
 	"POST /api/persistent-agents/:id/absorb/discuss",

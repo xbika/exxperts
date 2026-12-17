@@ -20,7 +20,7 @@ import { app } from "./server-app.js";
 import { isSharedServer, roomSharingOf, serverHooks } from "./server-hooks.js";
 import { productAppStatePath } from "../../../pi-package/product-state-paths.js";
 import { ASK_QUESTION_CHARS, askHistoryForModel, type AskChat, type AskRooms } from "./ask-chat.js";
-import { type AskOutcome, clearAskChat, endAskExchange, readAskChatForPage, startAskExchange } from "./ask-chat-store.js";
+import { type AskOutcome, clearAskChat, deleteAskChat, endAskExchange, listAskChats, openAskChat, readAskChatForPage, startAskExchange } from "./ask-chat-store.js";
 import { settledRoomStatus } from "./room-status.js";
 import { remoteRoomExposure } from "./request-checks.js";
 import { getWebChatModelRegistry, roomModelNames, webChatProviderLabel } from "./ai-models.js";
@@ -242,9 +242,9 @@ app.get("/api/memory/ask/chat", async (req, reply) => {
 	return { kept: true, chat: stored.chat };
 });
 
-// New chat: every copy in the store's folder goes, then the empty chat is
-// written; only then does it answer, so the page never shows a chat cleared
-// that a file still holds.
+// New chat: the chat is put aside in the history, every other copy in the
+// store's folder goes, then the empty chat is written; only then does it
+// answer, so the page never shows a chat cleared that is not yet put aside.
 app.delete("/api/memory/ask/chat", async (req, reply) => {
 	try {
 		const folder = askChatFolderOf(req);
@@ -252,6 +252,44 @@ app.delete("/api/memory/ask/chat", async (req, reply) => {
 		return { kept: true, chat: clearAskChat(folder) };
 	} catch (e) {
 		app.log.warn(chatFailureLog(e), "ask chat clear failed");
+		return reply.code(500).send({ error: ASK_CHAT_SERVER_ERROR });
+	}
+});
+
+// The person's chats: the kept one and the ones New chat put aside, newest first.
+app.get("/api/memory/ask/chats", async (req, reply) => {
+	try {
+		const folder = askChatFolderOf(req);
+		if (!folder) return { kept: false };
+		return { kept: true, chats: listAskChats(folder) };
+	} catch (e) {
+		app.log.warn(chatFailureLog(e), "ask chat list failed");
+		return reply.code(500).send({ error: ASK_CHAT_SERVER_ERROR });
+	}
+});
+
+// An earlier chat opened again: it becomes the kept chat, and the kept one is put aside.
+app.post("/api/memory/ask/chats/:chatId/open", async (req, reply) => {
+	try {
+		const folder = askChatFolderOf(req);
+		if (!folder) return { kept: false };
+		const chat = openAskChat(folder, (req.params as { chatId: string }).chatId);
+		if (!chat) return reply.code(404).send({ error: "This chat is gone." });
+		return { kept: true, chat };
+	} catch (e) {
+		app.log.warn(chatFailureLog(e), "ask chat open failed");
+		return reply.code(500).send({ error: ASK_CHAT_SERVER_ERROR });
+	}
+});
+
+// A chat deleted, its words in no file; answers the kept chat after it.
+app.delete("/api/memory/ask/chats/:chatId", async (req, reply) => {
+	try {
+		const folder = askChatFolderOf(req);
+		if (!folder) return { kept: false };
+		return { kept: true, chat: deleteAskChat(folder, (req.params as { chatId: string }).chatId) };
+	} catch (e) {
+		app.log.warn(chatFailureLog(e), "ask chat delete failed");
 		return reply.code(500).send({ error: ASK_CHAT_SERVER_ERROR });
 	}
 });

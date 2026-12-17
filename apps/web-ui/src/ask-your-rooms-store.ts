@@ -1,7 +1,7 @@
 import { useSyncExternalStore } from "react";
 import { apiFetch } from "./api";
 import { askHistoryToSend, type AskHistoryMessage } from "../../web-server/src/ask-chat";
-import type { AskChat, AskExchange, AskRooms } from "../../web-server/src/ask-chat";
+import type { AskChat, AskChatSummary, AskExchange, AskRooms } from "../../web-server/src/ask-chat";
 
 // What the page has of the person's Ask your rooms chat, kept here rather than
 // in the Home screen so that leaving Home for a room loses nothing: the chat
@@ -40,7 +40,7 @@ export type AskYourRoomsState = {
 	/** Moves with every change of the draft, and with every edit of hers: the page empties the box of a question's words
 	 *  only while it is at the revision that held them when it was sent, never by comparing words later. */
 	draftRev: number;
-	/** Moves only with her own edits of the box: Clear chat empties the box only when she hasn't edited it since the press,
+	/** Moves only with her own edits of the box: New chat empties the box only when she hasn't edited it since the press,
 	 *  whatever the page itself emptied or put back meanwhile. */
 	herEdits: number;
 	/** The model that answers, as its button shows it: undefined while it isn't known (not read yet, the read failed, and always
@@ -49,9 +49,13 @@ export type AskYourRoomsState = {
 	question: QuestionOnItsWay;
 	/** New chat failed: the chat is kept as it was and this line says so. */
 	clearFailed: boolean;
+	/** Home shows the chat rather than its cards: kept for the page's life, so leaving Home and coming back keeps it. */
+	shown: boolean;
+	/** The person's chats for the sidebar, newest first: null until read, empty where the server keeps none. */
+	chats: readonly AskChatSummary[] | null;
 };
 
-const START: AskYourRoomsState = { kept: { is: "reading" }, exchanges: [], picked: "all", draft: "", draftRev: 0, herEdits: 0, model: undefined, question: { is: "idle" }, clearFailed: false };
+const START: AskYourRoomsState = { kept: { is: "reading" }, exchanges: [], picked: "all", draft: "", draftRev: 0, herEdits: 0, model: undefined, question: { is: "idle" }, clearFailed: false, shown: false, chats: null };
 
 let state = START;
 let tickets = 0;
@@ -102,6 +106,7 @@ function takeChat(chat: AskChat, readNo = reads): void {
 	const q = state.question;
 	const sentAndKept = q.is === "failed" && q.sent && chat.exchanges.some((e) => e.question === q.sent!.question && !q.sent!.known.includes(e.id));
 	const unsent = same ? state.exchanges.filter((e) => e.id.startsWith(UNSENT)) : [];
+	if (!same) void readAskChats();
 	set({
 		kept: { is: "server", chatId: chat.chatId, version: chat.version },
 		exchanges: withUnsent(chat.exchanges, unsent),
@@ -306,6 +311,7 @@ function send(q: string, rooms: string[] | undefined, ticket: number, stillOurs:
 			if (d.chat) takeChat(d.chat);
 			else if (!d.ok) set({ question: { is: "failed", line: { is: "said", words: d.message || "Couldn't answer that." } } });
 			void readAskChat();
+			void readAskChats();
 		})
 		.catch((e) => {
 			if (!stillOurs()) return;
@@ -356,8 +362,54 @@ export async function newChat(): Promise<void> {
 		} catch { /* no answer in time: not cleared */ } finally { clearTimeout(timer); }
 		if (!chat) { set({ clearFailed: true }); return false; }
 		clear({ is: "server", chatId: chat.chatId, version: chat.version });
+		void readAskChats();
 		return true;
 	})();
 	clearing = cleared.finally(() => { clearing = null; });
 	await clearing;
+}
+
+/** Home shows the chat, or its cards. */
+export function showAskChat(shown: boolean): void { if (shown !== state.shown) set({ shown }); }
+
+/** List reads are numbered: one answered after a newer one went out is dropped. */
+let chatReads = 0;
+
+/** The list of chats, read again: after each change here, and when the sidebar opens. A failed read keeps the list. */
+export async function readAskChats(): Promise<void> {
+	const mine = ++chatReads;
+	const res = await apiFetch("/api/memory/ask/chats").catch(() => null);
+	const body = res?.ok ? await res.json().catch(() => null) as { kept?: boolean; chats?: AskChatSummary[] } | null : null;
+	if (!body || mine !== chatReads) return;
+	set({ chats: body.kept && body.chats ? body.chats : [] });
+}
+
+/** Another chat on screen, whole: what the page had of the one before goes, as at New chat. The draft and the model stay. */
+function takeOtherChat(chat: AskChat): void {
+	tickets++; readFloor = reads; unsentPlaces.clear();
+	set({ kept: { is: "server", chatId: chat.chatId, version: chat.version }, exchanges: chat.exchanges, question: { is: "idle" }, clearFailed: false });
+}
+
+/** Whether another chat can be opened or deleted now: not while a question or New chat is on its way. */
+export function chatsMayChange(s: AskYourRoomsState): boolean {
+	return s.question.is !== "asking" && !clearing && s.kept.is !== "reading";
+}
+
+/** An earlier chat, opened again on Home; the one on screen is put aside. */
+export async function openChat(chatId: string): Promise<void> {
+	if (state.kept.is === "server" && state.kept.chatId === chatId) { showAskChat(true); return; }
+	if (!chatsMayChange(state)) return;
+	const res = await apiFetch(`/api/memory/ask/chats/${encodeURIComponent(chatId)}/open`, { method: "POST" }).catch(() => null);
+	const body = res?.ok ? await res.json().catch(() => null) as { kept?: boolean; chat?: AskChat } | null : null;
+	if (body?.chat) { takeOtherChat(body.chat); showAskChat(true); }
+	void readAskChats();
+}
+
+/** A chat deleted, its words in no file; deleting the one on screen leaves an empty chat there. */
+export async function deleteChat(chatId: string): Promise<void> {
+	if (!chatsMayChange(state)) return;
+	const res = await apiFetch(`/api/memory/ask/chats/${encodeURIComponent(chatId)}`, { method: "DELETE" }).catch(() => null);
+	const body = res?.ok ? await res.json().catch(() => null) as { kept?: boolean; chat?: AskChat } | null : null;
+	if (body?.chat && !(state.kept.is === "server" && state.kept.chatId === body.chat.chatId)) takeOtherChat(body.chat);
+	void readAskChats();
 }

@@ -630,3 +630,21 @@ html.sidebar-resizing * {
 .list-btn.active .row-action:hover { background: var(--bg); color: var(--fg); }
 .list-btn.active .desc,
 .list-btn.active .meta { color: var(--bg); }
+
+/* A row's own buttons (a room's ⋯ and gear, a Home chat's ⋯), over the row's right end while the pointer or the
+   focus is on the row, or its menu is open. No transform here: the menu floats (position: fixed) from inside. */
+.rooms-sidebar-item { position: relative; }
+.rooms-sidebar-tools {
+	position: absolute;
+	top: 0;
+	bottom: 0;
+	right: 2px;
+	display: none;
+	align-items: center;
+	gap: 0;
+}
+.rooms-sidebar-item:hover .rooms-sidebar-tools,
+.rooms-sidebar-item:focus-within .rooms-sidebar-tools,
+.rooms-sidebar-tools:has([aria-expanded="true"]) { display: flex; }
+.rooms-sidebar-item:is(:hover, :focus-within) .rooms-sidebar-row:has(+ .rooms-sidebar-tools) { padding-right: 64px; }
+.rooms-sidebar-tools .room-menu.is-fixed { position: fixed; right: auto; z-index: 60; }
