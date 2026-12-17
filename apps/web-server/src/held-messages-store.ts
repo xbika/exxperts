@@ -377,7 +377,10 @@ function writeListFile(file: string, content: string): void {
 		throw error;
 	}
 	syncFolder(folder);
-	if (made !== undefined) for (let at = folder; at !== path.dirname(made); at = path.dirname(at)) syncFolder(path.dirname(at));
+	// Windows can name the first folder made in its long form (\\?\C:\...), which never equals a plain path:
+	// compared without that prefix, and never walked past the drive's root, so the walk always ends.
+	const top = made === undefined ? undefined : path.dirname(made.replace(/^\\\\\?\\/, ""));
+	if (top !== undefined) for (let at = folder; at !== top && at !== path.dirname(at); at = path.dirname(at)) syncFolder(path.dirname(at));
 }
 
 /**
